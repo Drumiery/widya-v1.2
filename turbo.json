@@ -1,0 +1,65 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "pipeline": {
+    "build": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist/**", ".next/**"]
+    },
+    "dev": {
+      "cache": false,
+      "persistent": true
+    },
+    "lint": {
+      "outputs": []
+    },
+    "format": {
+      "outputs": []
+    },
+    "db:generate": {
+      "outputs": ["node_modules/.prisma/client/**"]
+    },
+    "db:migrate": {
+      "outputs": []
+    },
+    "db:migrate:prod": {
+      "outputs": []
+    },
+    "db:studio": {
+      "cache": false,
+      "persistent": true
+    },
+    "db:seed": {
+      "outputs": [],
+      "dependsOn": ["db:generate"]
+    },
+    "db:reset": {
+      "outputs": [],
+      "dependsOn": ["db:generate"]
+    },
+    "test": {
+      "outputs": ["coverage/**"],
+      "dependsOn": []
+    },
+    "test:watch": {
+      "cache": false,
+      "persistent": true
+    },
+    "test:cov": {
+      "outputs": ["coverage/**"]
+    },
+    "test:e2e": {
+      "outputs": ["test-results/**"],
+      "dependsOn": ["build"]
+    }
+  },
+  "globalEnv": [
+    "DATABASE_URL",
+    "REDIS_URL",
+    "JWT_SECRET",
+    "JWT_REFRESH_SECRET",
+    "NODE_ENV",
+    "PORT",
+    "FRONTEND_URL"
+  ],
+  "globalDependencies": [".env*"]
+}
