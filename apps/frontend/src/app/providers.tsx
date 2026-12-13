@@ -5,7 +5,6 @@ import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
 import { useState, useEffect } from 'react';
 import { Toaster } from '@/components/ui/toaster';
 import { ThemeProvider } from 'next-themes';
-import { Providers } from './providers';
 
 export default function ProvidersWrapper({ children }: { children: React.ReactNode }) {
   const [queryClient] = useState(
@@ -36,9 +35,12 @@ export default function ProvidersWrapper({ children }: { children: React.ReactNo
           } else if (parsed.state?.theme === 'light') {
             document.documentElement.classList.remove('dark');
           }
+        } catch (error) {
+          console.error('Failed to parse theme:', error);
         }
       }
-    }());
+    }
+  }, []);
 
   return (
     <QueryClientProvider client={queryClient}>

@@ -95,7 +95,7 @@ export default function AdminDashboard() {
                   <h1 className="font-bold text-lg text-foreground">Widya Admin</h1>
                   <p className="text-xs text-muted-foreground">Dashboard Admin</p>
                 </div>
-              }}
+              )}
             </div>
           </div>
 
@@ -193,6 +193,7 @@ export default function AdminDashboard() {
                 </div>
               </div>
             </div>
+          </div>
           </header>
 
           {/* Content */}
@@ -622,7 +623,6 @@ export default function AdminDashboard() {
           </div>
         </main>
       </div>
-    </div>
   );
 }
 

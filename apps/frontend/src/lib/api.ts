@@ -1102,3 +1102,4 @@ export function useTransferStock() {
     (data: any) => api.transferStock(data),
     { onSuccess: () => {} }
   );
+}

@@ -118,11 +118,10 @@ function ProductSearch({ onSelect, onScan }: { onSelect: (product: any) => void;
               </Badge>
             </button>
           ))}
-        )}
+        </div>
       </div>
-    </div>
-  );
-}
+    );
+  }
 
 function CartItem({ item, onUpdateQty, onRemove, onDiscount }: { item: any; onUpdateQty: (id: string, qty: number) => void; onRemove: (id: string) => void; onDiscount: (id: string) => void }) {
   const [showDiscount, setShowDiscount] = useState(false);
@@ -509,6 +508,7 @@ export default function POSPage() {
               </Button>
             </div>
           </div>
+        </div>
         </header>
 
         <main className="flex-1 max-w-full mx-auto w-full px-4 py-6">
