@@ -1,32 +1,31 @@
-import { create } from 'zustand';
-import { persist, createJSONStorage } from 'zustand/middleware';
-import type { User, Outlet, Membership } from '@/lib/api';
+import { create } from 'zustand'
+import { persist, createJSONStorage } from 'zustand/middleware'
+import type { User, Outlet, Membership } from '@/lib/api'
 
 interface AuthState {
-  user: User | null;
-  accessToken: string | null;
-  refreshToken: string | null;
-  isAuthenticated: boolean;
-  isLoading: boolean;
-  membership: Membership | null;
-  setAuth: (data: { user: User; accessToken: string; refreshToken: string; membership: Membership }) => void;
-  setUser: (user: User) => void;
-  setTokens: (accessToken: string, refreshToken: string) => void;
-  setMembership: (membership: Membership) => void;
-  logout: () => void;
-  setLoading: (loading: boolean) => void;
+  user: User | null
+  accessToken: string | null
+  isAuthenticated: boolean
+  isLoading: boolean
+  membership: Membership | null
+  setAuth: (data: { user: User; accessToken: string; membership: Membership }) => void
+  setUser: (user: User) => void
+  setAccessToken: (accessToken: string) => void
+  setMembership: (membership: Membership) => void
+  logout: () => void
+  setLoading: (loading: boolean) => void
 }
 
 interface Membership {
-  id: string;
-  userId: string;
-  tenantId: string;
-  tenant: { id: string; name: string; slug: string };
-  roleId: string;
-  role: { name: string; permissions: string[] };
-  outletId?: string;
-  outlet?: { id: string; name: string; code: string };
-  isDefault: boolean;
+  id: string
+  userId: string
+  tenantId: string
+  tenant: { id: string; name: string; slug: string }
+  roleId: string
+  role: { name: string; permissions: string[] }
+  outletId?: string
+  outlet?: { id: string; name: string; code: string }
+  isDefault: boolean
 }
 
 export const useAuthStore = create<AuthState>()(
@@ -34,7 +33,6 @@ export const useAuthStore = create<AuthState>()(
     (set) => ({
       user: null,
       accessToken: null,
-      refreshToken: null,
       isAuthenticated: false,
       isLoading: true,
       membership: null,
@@ -43,7 +41,6 @@ export const useAuthStore = create<AuthState>()(
         set({
           user: data.user,
           accessToken: data.accessToken,
-          refreshToken: data.refreshToken,
           isAuthenticated: true,
           isLoading: false,
           membership: data.membership,
@@ -52,8 +49,8 @@ export const useAuthStore = create<AuthState>()(
       setUser: (user) =>
         set({ user }),
 
-      setTokens: (accessToken, refreshToken) =>
-        set({ accessToken, refreshToken }),
+      setAccessToken: (accessToken) =>
+        set({ accessToken }),
 
       setMembership: (membership) =>
         set({ membership }),
@@ -62,7 +59,6 @@ export const useAuthStore = create<AuthState>()(
         set({
           user: null,
           accessToken: null,
-          refreshToken: null,
           isAuthenticated: false,
           membership: null,
         }),
@@ -76,10 +72,9 @@ export const useAuthStore = create<AuthState>()(
       partialize: (state) => ({
         user: state.user,
         accessToken: state.accessToken,
-        refreshToken: state.refreshToken,
         isAuthenticated: state.isAuthenticated,
         membership: state.membership,
       }),
     }
   )
-);
+)

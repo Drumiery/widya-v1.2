@@ -1,4 +1,3 @@
-import { Injectable, NestMiddleware, Logger } from '@nestjs/common';
 import { Request, Response, NextFunction } from 'express';
 import { ConfigService } from '@nestjs/config';
 
@@ -8,19 +7,18 @@ interface TenantRequest extends Request {
   membership?: any;
 }
 
-@Injectable()
-export class TenantMiddleware implements NestMiddleware {
-  private readonly logger = new Logger(TenantMiddleware.name);
-
-  constructor(private configService: ConfigService) {}
-
-  async use(req: TenantRequest, _res: Response, next: NextFunction) {
+export const tenantMiddleware = (configService: ConfigService) => {
+  return async (req: any, _res: Response, next: NextFunction) => {
     try {
-      // Extract tenant from header or subdomain
       const tenantId = req.headers['x-tenant-id'] as string;
-      const subdomain = this.extractSubdomain(req);
+      const host = req.headers.host || '';
+      const baseDomain = configService.get<string>('BASE_DOMAIN') || 'widya.app';
+      
+      let subdomain = null;
+      if (host.endsWith(`.${baseDomain}`)) {
+        subdomain = host.replace(`.${baseDomain}`, '');
+      }
 
-      // For development, allow demo tenant
       if (process.env.NODE_ENV === 'development' && !tenantId && !subdomain) {
         req.tenant = {
           id: 'demo-tenant-id',
@@ -43,36 +41,18 @@ export class TenantMiddleware implements NestMiddleware {
         return next();
       }
 
-      // In production, validate tenant from header or subdomain
       if (tenantId) {
-        // Validate tenant exists and is active
-        // This would typically call TenantService
-        req.tenant = { id: tenantId }; // Placeholder - actual validation in service
+        req.tenant = { id: tenantId };
       }
 
-      // Extract outlet if provided
       const outletId = req.headers['x-outlet-id'] as string;
       if (outletId) {
         req.outlet = { id: outletId };
       }
-
-      // Extract membership from user context (set by auth guard)
-      // This is populated after JWT validation
     } catch (error) {
-      this.logger.error('Tenant middleware error', error);
+      console.error('Tenant middleware error:', error);
     }
 
     next();
-  }
-
-  private extractSubdomain(req: Request): string | null {
-    const host = req.headers.host || '';
-    const baseDomain = this.configService.get<string>('BASE_DOMAIN') || 'widya.app';
-
-    if (host.endsWith(`.${baseDomain}`)) {
-      return host.replace(`.${baseDomain}`, '');
-    }
-
-    return null;
-  }
-}
+  };
+};

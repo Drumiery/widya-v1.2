@@ -1,4 +1,4 @@
-import { IsString, IsNumber, IsOptional, MaxLength, IsUrl } from 'class-validator';
+import { IsString, IsNumber, IsOptional, MaxLength, IsUrl, Min } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 
 export class UpdateVariantDto {

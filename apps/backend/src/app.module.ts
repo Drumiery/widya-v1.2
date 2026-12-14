@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, NestModule, MiddlewareConsumer } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
 import { APP_GUARD } from '@nestjs/core';
@@ -63,4 +63,61 @@ import { validationSchema } from './config/validation';
     },
   ],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  constructor(private configService: ConfigService) {}
+
+  configure(consumer: MiddlewareConsumer) {
+    // Tenant middleware to set req.tenant, req.outlet, req.membership
+    const tenantMiddleware = (configService: ConfigService) => {
+      return async (req: any, _res: any, next: any) => {
+        try {
+          const tenantId = req.headers['x-tenant-id'] as string;
+          const host = req.headers.host || '';
+          const baseDomain = configService.get<string>('BASE_DOMAIN') || 'widya.app';
+          
+          let subdomain = null;
+          if (host.endsWith(`.${baseDomain}`)) {
+            subdomain = host.replace(`.${baseDomain}`, '');
+          }
+
+          if (process.env.NODE_ENV === 'development' && !tenantId && !subdomain) {
+            req.tenant = {
+              id: 'demo-tenant-id',
+              name: 'Demo Tenant',
+              slug: 'demo',
+              status: 'ACTIVE',
+            };
+            req.outlet = {
+              id: 'demo-outlet-id',
+              name: 'Demo Outlet',
+              code: 'DEMO001',
+              tenantId: 'demo-tenant-id',
+            };
+            req.membership = {
+              userId: 'demo-user-id',
+              tenantId: 'demo-tenant-id',
+              outletId: 'demo-outlet-id',
+              role: { name: 'OWNER', permissions: ['*'] },
+            };
+            return next();
+          }
+
+          if (tenantId) {
+            req.tenant = { id: tenantId };
+          }
+
+          const outletId = req.headers['x-outlet-id'] as string;
+          if (outletId) {
+            req.outlet = { id: outletId };
+          }
+        } catch (error) {
+          console.error('Tenant middleware error:', error);
+        }
+
+        next();
+      };
+    };
+
+    consumer.apply(tenantMiddleware(this.configService)).forRoutes('*');
+  }
+}

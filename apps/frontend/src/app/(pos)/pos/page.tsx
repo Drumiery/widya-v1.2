@@ -117,7 +117,7 @@ function ProductSearch({ onSelect, onScan }: { onSelect: (product: any) => void;
                 Stok: {product.totalStock || 0}
               </Badge>
             </button>
-          ))}
+          })}
         </div>
       </div>
     );
@@ -237,7 +237,6 @@ function CartItem({ item, onUpdateQty, onRemove, onDiscount }: { item: any; onUp
       )}
     </div>
   );
-}
 
 function PaymentModal({ isOpen, onClose, total, onPay }: { isOpen: boolean; onClose: () => void; total: number; onPay: (method: string, amount: number) => void }) {
   if (!isOpen) return null;
@@ -334,7 +333,6 @@ function PaymentModal({ isOpen, onClose, total, onPay }: { isOpen: boolean; onCl
       </div>
     </div>
   );
-}
 
 export default function POSPage() {
   const router = useRouter();
@@ -777,6 +775,5 @@ export default function POSPage() {
       </div>
     );
   }
-}
 
 export default POSPage;

@@ -2,21 +2,17 @@ import {
   Injectable,
   NotFoundException,
   ConflictException,
+  BadRequestException,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
-import { PaginationParams, paginate, buildPrismaOrderBy, buildPrismaWhere } from '../../common/utils/pagination';
+import { CreateOutletDto, UpdateOutletDto } from './dto';
+import { buildPrismaWhere, buildPrismaOrderBy } from '../../common/utils/prisma-helpers';
 
 @Injectable()
 export class OutletsService {
   constructor(private prisma: PrismaService) {}
 
-  async createOutlet(tenantId: string, dto: any) {
-    const existing = await this.prisma.outlet.findFirst({
-      where: { tenantId, code: dto.code },
-    });
-    if (existing) throw new ConflictException('Kode outlet sudah digunakan');
-
-    // If this is the first outlet, make it main
+  async createOutlet(tenantId: string, dto: CreateOutletDto) {
     const count = await this.prisma.outlet.count({ where: { tenantId } });
     const isMain = count === 0;
 
@@ -26,8 +22,12 @@ export class OutletsService {
   }
 
   async findOutlets(tenantId: string, params: any) {
-    const { page = 1, limit = 20, sort = 'createdAt', order = 'desc', search } = params;
-    const skip = (params.page - 1) * params.limit;
+    const page = parseInt(params.page) || 1;
+    const limit = parseInt(params.limit) || 20;
+    const skip = (page - 1) * limit;
+    const sort = params.sort || 'createdAt';
+    const order = params.order || 'desc';
+    const { search } = params;
 
     const where = {
       tenantId,
@@ -37,9 +37,9 @@ export class OutletsService {
     const [outlets, total] = await Promise.all([
       this.prisma.outlet.findMany({
         where,
-        skip: (params.page - 1) * params.limit,
-        take: params.limit,
-        orderBy: buildPrismaOrderBy({ sort: params.sort, order: params.order }),
+        skip,
+        take: limit,
+        orderBy: buildPrismaOrderBy({ sort, order }),
         include: {
           _count: { select: { users: true, transactions: true } },
           settings: true,
@@ -48,7 +48,7 @@ export class OutletsService {
       this.prisma.outlet.count({ where }),
     ]);
 
-    return { data: outlets, meta: { total, page: params.page, limit: params.limit, totalPages: Math.ceil(total / params.limit) } };
+    return { data: outlets, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } };
   }
 
   async findOutletById(tenantId: string, id: string) {
@@ -56,13 +56,13 @@ export class OutletsService {
       where: { id, tenantId },
       include: { settings: true, _count: { select: { users: true, transactions: true } } },
     });
-    if (!outlet) throw new Error('Outlet tidak ditemukan');
+    if (!outlet) throw new NotFoundException('Outlet tidak ditemukan');
     return outlet;
   }
 
-  async updateOutlet(tenantId: string, id: string, dto: any) {
+  async updateOutlet(tenantId: string, id: string, dto: UpdateOutletDto) {
     const outlet = await this.prisma.outlet.findFirst({ where: { id, tenantId } });
-    if (!outlet) throw new Error('Outlet tidak ditemukan');
+    if (!outlet) throw new NotFoundException('Outlet tidak ditemukan');
 
     if (dto.code && dto.code !== outlet.code) {
       const existing = await this.prisma.outlet.findFirst({
@@ -79,10 +79,10 @@ export class OutletsService {
 
   async deleteOutlet(tenantId: string, id: string) {
     const outlet = await this.prisma.outlet.findFirst({ where: { id, tenantId } });
-    if (!outlet) throw new Error('Outlet tidak ditemukan');
+    if (!outlet) throw new NotFoundException('Outlet tidak ditemukan');
 
     if (outlet.isMain) {
-      throw new Error('Tidak bisa menghapus outlet utama');
+      throw new BadRequestException('Tidak bisa menghapus outlet utama');
     }
 
     // Check for transactions
@@ -97,32 +97,27 @@ export class OutletsService {
   }
 
   async setMainOutlet(tenantId: string, id: string) {
-    await this.prisma.outlet.updateMany({
-      where: { tenantId, isMain: true },
-      data: { isMain: false },
-    });
-
-    return this.prisma.outlet.update({
-      where: { id, tenantId },
-      data: { isMain: true },
-    });
+    await this.prisma.outlet.updateMany({ where: { tenantId, isMain: true }, data: { isMain: false } });
+    await this.prisma.outlet.update({ where: { id, tenantId }, data: { isMain: true } });
+    return { success: true };
   }
 
-  // ==================== OUTLET SETTINGS ====================
-
-  async getSettings(outletId: string) {
-    let settings = await this.prisma.outletSetting.findUnique({ where: { outletId } });
+  // Settings
+  async getSettings(tenantId: string, outletId: string) {
+    let settings = await this.prisma.outletSettings.findFirst({ where: { tenantId, outletId } });
     if (!settings) {
-      settings = await this.prisma.outletSetting.create({ data: { outletId } });
+      settings = await this.prisma.outletSettings.create({
+        data: { tenantId, outletId, receiptFooter: 'Terima kasih', taxRate: 0.11 },
+      });
     }
     return settings;
   }
 
-  async updateSettings(outletId: string, dto: any) {
-    return this.prisma.outletSetting.upsert({
-      where: { outletId },
+  async updateSettings(tenantId: string, outletId: string, dto: any) {
+    return this.prisma.outletSettings.upsert({
+      where: { tenantId_outletId: { tenantId, outletId } },
       update: dto,
-      create: { outletId, ...dto },
+      create: { tenantId, outletId, ...dto },
     });
   }
 }

@@ -43,8 +43,12 @@ export class CustomersService {
   }
 
   async findCustomers(tenantId: string, params: any, outletId?: string) {
-    const { page = 1, limit = 20, sort = 'createdAt', order = 'desc', search, tier, isActive } = params;
-    const skip = (params.page - 1) * params.limit;
+    const page = parseInt(params.page) || 1;
+    const limit = parseInt(params.limit) || 20;
+    const sort = params.sort || 'createdAt';
+    const order = params.order || 'desc';
+    const { search, tier, isActive } = params;
+    const skip = (page - 1) * limit;
 
     const where: any = { tenantId };
     if (outletId) where.outletId = outletId;
@@ -63,15 +67,15 @@ export class CustomersService {
     const [customers, total] = await Promise.all([
       this.prisma.customer.findMany({
         where,
-        skip: (params.page - 1) * params.limit,
-        take: params.limit,
-        orderBy: { [params.sort || 'createdAt']: params.order || 'desc' },
+        skip,
+        take: limit,
+        orderBy: { [sort]: order },
         include: { outlet: { select: { name: true, code: true } } },
       }),
       this.prisma.customer.count({ where }),
     ]);
 
-    return { data: customers, meta: { total, page: params.page, limit: params.limit, totalPages: Math.ceil(total / params.limit) } };
+    return { data: customers, meta: { total, page, limit, totalPages: Math.ceil(total / params.limit) } };
   }
 
   async findCustomerById(tenantId: string, id: string) {

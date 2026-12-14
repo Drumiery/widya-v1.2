@@ -12,9 +12,6 @@ import {
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 
 import { TransactionsService } from './transactions.service';
-import { CreateTransactionDto } from './dto/create-transaction.dto';
-import { RefundTransactionDto } from './dto/refund-transaction.dto';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles, RequireTenant, RequireOutlet } from '../../common/decorators';
 
@@ -59,8 +56,8 @@ export class TransactionsController {
   @RequireOutlet()
   @ApiOperation({ summary: 'Get daily sales report' })
   @ApiQuery({ name: 'date', required: false, type: String })
-  async getDailyReport(@Query('date') date?: string, @Req() req: any) {
-    const date = date ? new Date(date) : new Date();
+  async getDailyReport(@Query() query: any, @Req() req: any) {
+    const date = query.date ? new Date(query.date) : new Date();
     return this.transactionsService.getDailySalesReport(req.tenant.id, req.outlet.id, date);
   }
 

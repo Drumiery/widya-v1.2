@@ -15,12 +15,12 @@ import { TransactionType } from '@prisma/client';
 export class TransactionItemDto {
   @ApiProperty({ example: 'uuid-variant' })
   @IsUUID()
-  variantId: string;
+  variantId!: string;
 
   @ApiProperty({ example: 2 })
   @IsNumber()
   @Min(1)
-  quantity: number;
+  quantity!: number;
 
   @ApiPropertyOptional({ example: 75000 })
   @IsOptional()
@@ -46,12 +46,12 @@ export class TransactionItemDto {
 export class PaymentDto {
   @ApiProperty({ enum: ['CASH', 'QRIS', 'CARD', 'TRANSFER', 'EWALLET', 'CREDIT', 'OTHER'], example: 'CASH' })
   @IsEnum(['CASH', 'QRIS', 'CARD', 'TRANSFER', 'EWALLET', 'CREDIT', 'OTHER'])
-  method: string;
+  method!: string;
 
   @ApiProperty({ example: 100000 })
   @IsNumber()
   @Min(0)
-  amount: number;
+  amount!: number;
 
   @ApiPropertyOptional({ example: 'QRIS-REF-123' })
   @IsOptional()
@@ -70,17 +70,17 @@ export class PaymentDto {
 }
 
 export class CreateTransactionDto {
-  @ApiProperty({ type: [Object] })
+  @ApiProperty({ type: [TransactionItemDto] })
   @IsArray()
   @ValidateNested({ each: true })
-  @Type(() => Object)
-  items: { variantId: string; quantity: number; price?: number; discount?: number; discountType?: string; outletId?: string }[];
+  @Type(() => TransactionItemDto)
+  items!: TransactionItemDto[];
 
-  @ApiProperty({ type: [Object] })
+  @ApiProperty({ type: [PaymentDto] })
   @IsArray()
   @ValidateNested({ each: true })
-  @Type(() => Object)
-  payments: { method: string; amount: number; reference?: string; notes?: string; dueDate?: string }[];
+  @Type(() => PaymentDto)
+  payments!: PaymentDto[];
 
   @ApiPropertyOptional({ example: 'uuid-customer' })
   @IsOptional()

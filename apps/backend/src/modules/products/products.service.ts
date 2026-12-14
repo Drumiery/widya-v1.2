@@ -5,26 +5,26 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
-import { PaginationParams, paginate, buildPrismaOrderBy, buildPrismaWhere } from '../../common/utils/pagination';
-
-import { CreateProductDto } from './dto/create-product.dto';
-import { UpdateProductDto } from './dto/update-product.dto';
-import { CreateVariantDto } from './dto/create-variant.dto';
-import { UpdateVariantDto } from './dto/update-variant.dto';
+import {
+  CreateProductDto,
+  UpdateProductDto,
+  CreateCategoryDto,
+  UpdateCategoryDto,
+  CreateVariantDto,
+  UpdateVariantDto,
+} from './dto';
 
 @Injectable()
 export class ProductsService {
   constructor(private prisma: PrismaService) {}
 
-  // ==================== CATEGORIES ====================
-
-  async createCategory(tenantId: string, dto: any) {
-    const existing = await this.prisma.category.findFirst({
-      where: { tenantId, code: dto.code },
-    });
-
-    if (existing) {
-      throw new ConflictException('Kode kategori sudah digunakan');
+  // Category methods
+  async createCategory(tenantId: string, dto: CreateCategoryDto) {
+    if (dto.parentId) {
+      const parent = await this.prisma.category.findFirst({
+        where: { id: dto.parentId, tenantId },
+      });
+      if (!parent) throw new NotFoundException('Parent category not found');
     }
 
     return this.prisma.category.create({
@@ -32,40 +32,33 @@ export class ProductsService {
     });
   }
 
-  async findCategories(tenantId: string, params: any) {
-    const { page, limit, sort, order, search } = params;
-    const skip = (page - 1) * limit;
-
-    const where = {
-      tenantId,
-      ...buildPrismaWhere(search, ['name', 'code']),
-    };
-
-    const [categories, total] = await Promise.all([
-      this.prisma.category.findMany({
-        where,
-        skip,
-        take: limit,
-        orderBy: buildPrismaOrderBy({ sort, order }),
-        include: { _count: { select: { products: true } } },
-      }),
-      this.prisma.category.count({ where }),
-    ]);
-
-    return paginate(categories, total, { page, limit, sort: params.sort, order: params.order });
-  }
-
-  async findCategoryById(tenantId: string, id: string) {
-    const category = await this.prisma.category.findFirst({
-      where: { id, tenantId },
-      include: { children: true, parent: true, _count: { select: { products: true } } },
+  async getCategories(tenantId: string, search?: string) {
+    const where: any = { tenantId };
+    if (search) {
+      where.OR = [
+        { name: { contains: search, mode: 'insensitive' } },
+        { code: { contains: search, mode: 'insensitive' } },
+      ];
+    }
+    return this.prisma.category.findMany({
+      where,
+      orderBy: { name: 'asc' },
+      include: { children: true, _count: { select: { products: true } } },
     });
-
-    if (!category) throw new Error('Kategori tidak ditemukan');
-    return category;
   }
 
-  async updateCategory(tenantId: string, id: string, dto: any) {
+  async updateCategory(tenantId: string, id: string, dto: UpdateCategoryDto) {
+    const category = await this.prisma.category.findFirst({ where: { id, tenantId } });
+    if (!category) throw new NotFoundException('Category not found');
+
+    if (dto.parentId) {
+      const parent = await this.prisma.category.findFirst({
+        where: { id: dto.parentId, tenantId },
+      });
+      if (!parent) throw new NotFoundException('Parent category not found');
+      if (parent.id === id) throw new BadRequestException('Cannot set self as parent');
+    }
+
     return this.prisma.category.update({
       where: { id, tenantId },
       data: dto,
@@ -74,62 +67,69 @@ export class ProductsService {
 
   async deleteCategory(tenantId: string, id: string) {
     const category = await this.prisma.category.findFirst({ where: { id, tenantId } });
-    if (!category) throw new Error('Kategori tidak ditemukan');
+    if (!category) throw new NotFoundException('Category not found');
 
     const hasChildren = await this.prisma.category.count({ where: { parentId: id, tenantId } });
-    if (hasChildren > 0) {
-      throw new Error('Kategori memiliki sub-kategori, hapus sub-kategori terlebih dahulu');
-    }
-
     const hasProducts = await this.prisma.product.count({ where: { categoryId: id, tenantId } });
-    if (hasProducts > 0) {
-      throw new Error('Kategori memiliki produk, pindahkan produk terlebih dahulu');
+
+    if (hasChildren > 0 || hasProducts > 0) {
+      throw new BadRequestException('Cannot delete category with children or products');
     }
 
-    await this.prisma.category.delete({ where: { id, tenantId } });
-    return { success: true };
+    return this.prisma.category.delete({ where: { id, tenantId } });
   }
 
-  // ==================== PRODUCTS ====================
-
-  async createProduct(tenantId: string, dto: CreateProductDto) {
-    // Check SKU unique
-    const existingSku = await this.prisma.product.findFirst({
-      where: { tenantId, sku: dto.sku },
-    });
-    if (existingSku) throw new ConflictException('SKU sudah digunakan');
-
-    if (dto.barcode) {
-      const existingBarcode = await this.prisma.product.findFirst({
-        where: { tenantId, barcode: dto.barcode },
-      });
-      if (existingBarcode) throw new ConflictException('Barcode sudah digunakan');
-    }
-
-    // Check category exists
+  // Product methods
+  async createProduct(tenantId: string, outletId: string, dto: CreateProductDto) {
     if (dto.categoryId) {
       const category = await this.prisma.category.findFirst({
         where: { id: dto.categoryId, tenantId },
       });
-      if (!category) throw new Error('Kategori tidak ditemukan');
+      if (!category) throw new NotFoundException('Category not found');
     }
 
     const product = await this.prisma.product.create({
-      data: { ...dto, tenantId },
+      data: {
+        ...dto,
+        tenantId,
+        outletId,
+        variants: dto.variants ? { create: dto.variants } : undefined,
+      },
       include: { category: true, variants: true },
     });
+
+    // Create initial stock records for each variant
+    if (product.variants && product.variants.length > 0) {
+      await Promise.all(
+        product.variants.map((variant) =>
+          this.prisma.stock.create({
+            data: {
+              tenantId,
+              outletId,
+              productId: product.id,
+              variantId: variant.id,
+              quantity: 0,
+              minStock: variant.minStock || 10,
+              maxStock: variant.maxStock || 1000,
+            },
+          })
+        )
+      );
+    }
 
     return product;
   }
 
   async findProducts(tenantId: string, params: any, outletId?: string) {
-    const { page, limit, sort, order, search } = params;
+    const page = parseInt(params.page) || 1;
+    const limit = parseInt(params.limit) || 20;
     const skip = (page - 1) * limit;
+    const { sort, order, search } = params;
 
     const where: any = {
       tenantId,
       ...(outletId && { outletId }),
-      ...buildPrismaWhere(search, ['name', 'sku', 'barcode', 'description']),
+      ...this.buildPrismaWhere(search, ['name', 'sku', 'barcode', 'description']),
     };
 
     const [products, total] = await Promise.all([
@@ -137,8 +137,12 @@ export class ProductsService {
         where,
         skip,
         take: limit,
-        orderBy: buildPrismaOrderBy({ sort, order }),
-        include: { category: true, variants: true, stocks: outletId ? { where: { outletId } } : true },
+        orderBy: this.buildPrismaOrderBy({ sort, order }),
+        include: {
+          category: true,
+          variants: true,
+          stocks: outletId ? { where: { outletId } } : true,
+        },
       }),
       this.prisma.product.count({ where }),
     ]);
@@ -157,7 +161,7 @@ export class ProductsService {
       })
     );
 
-    return paginate(productsWithStock, total, { page, limit, sort: params.sort, order: params.order });
+    return this.paginate(productsWithStock, total, { page, limit, sort: params.sort, order: params.order });
   }
 
   async findProductById(tenantId: string, id: string, outletId?: string) {
@@ -170,14 +174,14 @@ export class ProductsService {
       },
     });
 
-    if (!product) throw new Error('Produk tidak ditemukan');
+    if (!product) throw new NotFoundException('Produk tidak ditemukan');
 
     return product;
   }
 
   async updateProduct(tenantId: string, id: string, dto: UpdateProductDto) {
     const product = await this.prisma.product.findFirst({ where: { id, tenantId } });
-    if (!product) throw new Error('Produk tidak ditemukan');
+    if (!product) throw new NotFoundException('Produk tidak ditemukan');
 
     if (dto.sku && dto.sku !== product.sku) {
       const existing = await this.prisma.product.findFirst({
@@ -197,7 +201,7 @@ export class ProductsService {
       const category = await this.prisma.category.findFirst({
         where: { id: dto.categoryId, tenantId },
       });
-      if (!category) throw new Error('Kategori tidak ditemukan');
+      if (!category) throw new NotFoundException('Kategori tidak ditemukan');
     }
 
     return this.prisma.product.update({
@@ -209,7 +213,7 @@ export class ProductsService {
 
   async deleteProduct(tenantId: string, id: string) {
     const product = await this.prisma.product.findFirst({ where: { id, tenantId } });
-    if (!product) throw new Error('Produk tidak ditemukan');
+    if (!product) throw new NotFoundException('Produk tidak ditemukan');
 
     // Check if product has transactions
     const hasTransactions = await this.prisma.transactionItem.count({
@@ -228,60 +232,54 @@ export class ProductsService {
     return { success: true };
   }
 
-  // ==================== VARIANTS ====================
+  // Variant methods
+  async getVariants(productId: string, tenantId: string) {
+    return this.prisma.variant.findMany({
+      where: { productId, tenantId },
+      include: { stocks: true },
+    });
+  }
 
   async createVariant(tenantId: string, productId: string, dto: CreateVariantDto) {
     const product = await this.prisma.product.findFirst({ where: { id: productId, tenantId } });
-    if (!product) throw new Error('Produk tidak ditemukan');
+    if (!product) throw new NotFoundException('Product not found');
 
-    const existingSku = await this.prisma.variant.findFirst({
-      where: { tenantId, sku: dto.sku },
-    });
-    if (existingSku) throw new ConflictException('SKU varian sudah digunakan');
-
-    if (dto.barcode) {
-      const existingBarcode = await this.prisma.variant.findFirst({
-        where: { tenantId, barcode: dto.barcode },
+    if (dto.sku) {
+      const existing = await this.prisma.variant.findFirst({
+        where: { tenantId, sku: dto.sku, NOT: { productId } },
       });
-      if (existingBarcode) throw new ConflictException('Barcode varian sudah digunakan');
+      if (existing) throw new ConflictException('SKU already exists');
     }
 
     const variant = await this.prisma.variant.create({
-      data: { ...dto, tenantId, productId },
+      data: { ...dto, productId, tenantId },
     });
 
-    // Create stock records for all outlets
-    const outlets = await this.prisma.outlet.findMany({ where: { tenantId: tenantId, isActive: true } });
-    await this.prisma.stock.createMany({
-      data: outlets.map((outlet) => ({
+    // Create stock record for the new variant
+    await this.prisma.stock.create({
+      data: {
         tenantId,
-        outletId: outlet.id,
+        outletId: product.outletId,
+        productId,
         variantId: variant.id,
         quantity: 0,
-        minQuantity: 5,
-      })),
+        minStock: dto.minStock || 10,
+        maxStock: dto.maxStock || 1000,
+      },
     });
 
     return variant;
   }
 
-  async findVariants(tenantId: string, productId: string) {
-    return this.prisma.variant.findMany({
-      where: { tenantId, productId },
-      orderBy: { sortOrder: 'asc' },
-      include: { stocks: true },
-    });
-  }
-
   async updateVariant(tenantId: string, variantId: string, dto: UpdateVariantDto) {
     const variant = await this.prisma.variant.findFirst({ where: { id: variantId, tenantId } });
-    if (!variant) throw new Error('Varian tidak ditemukan');
+    if (!variant) throw new NotFoundException('Variant not found');
 
     if (dto.sku && dto.sku !== variant.sku) {
       const existing = await this.prisma.variant.findFirst({
         where: { tenantId, sku: dto.sku, NOT: { id: variantId } },
       });
-      if (existing) throw new ConflictException('SKU sudah digunakan');
+      if (existing) throw new ConflictException('SKU already exists');
     }
 
     return this.prisma.variant.update({
@@ -292,21 +290,85 @@ export class ProductsService {
 
   async deleteVariant(tenantId: string, variantId: string) {
     const variant = await this.prisma.variant.findFirst({ where: { id: variantId, tenantId } });
-    if (!variant) throw new Error('Varian tidak ditemukan');
-
-    // Check transactions
-    const hasTransactions = await this.prisma.transactionItem.count({
-      where: { variantId, tenantId },
-    });
-
-    if (hasTransactions > 0) {
-      return this.prisma.variant.update({
-        where: { id: variantId, tenantId },
-        data: { isActive: false },
-      });
-    }
+    if (!variant) throw new NotFoundException('Variant not found');
 
     await this.prisma.variant.delete({ where: { id: variantId, tenantId } });
     return { success: true };
+  }
+
+  // Import/Export
+  async importProducts(tenantId: string, outletId: string, products: any[]) {
+    const results = [];
+    for (const product of products) {
+      try {
+        const created = await this.createProduct(tenantId, outletId, product);
+        results.push({ success: true, product: created });
+      } catch (error) {
+        results.push({ success: false, product, error: error.message });
+      }
+    }
+    return results;
+  }
+
+  async exportProducts(tenantId: string) {
+    return this.prisma.product.findMany({
+      where: { tenantId },
+      include: { category: true, variants: { include: { stocks: true } } },
+    });
+  }
+
+  // Outlet statistics
+  async getOutletStats(tenantId: string) {
+    const outlets = await this.prisma.outlet.findMany({
+      where: { tenantId, isActive: true },
+      select: { id: true, name: true, code: true },
+    });
+
+    const stats = await Promise.all(
+      outlets.map(async (outlet) => {
+        const productCount = await this.prisma.product.count({
+          where: { tenantId, outletId: outlet.id, isActive: true },
+        });
+        const variantCount = await this.prisma.variant.count({
+          where: { tenantId, product: { outletId: outlet.id }, isActive: true },
+        });
+        const lowStockCount = await this.prisma.stock.count({
+          where: { tenantId, outletId: outlet.id, quantity: { lte: 10 } },
+        });
+
+        return { outlet, productCount, variantCount, lowStockCount };
+      })
+    );
+
+    return stats;
+  }
+
+  // Helper methods
+  private buildPrismaWhere(search?: string, fields: string[] = []) {
+    if (!search) return {};
+    return {
+      OR: fields.map((field) => ({
+        [field]: { contains: search, mode: 'insensitive' as const },
+      })),
+    };
+  }
+
+  private buildPrismaOrderBy(params: { sort?: string; order?: string }) {
+    const { sort = 'createdAt', order = 'desc' } = params;
+    return { [sort]: order };
+  }
+
+  private paginate(data: any[], total: number, params: { page: number; limit: number; sort?: string; order?: string }) {
+    return {
+      data,
+      meta: {
+        total,
+        page: params.page,
+        limit: params.limit,
+        totalPages: Math.ceil(total / params.limit),
+        sort: params.sort,
+        order: params.order,
+      },
+    };
   }
 }

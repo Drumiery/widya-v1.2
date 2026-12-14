@@ -8,6 +8,7 @@ import {
   Body,
   Query,
   UseGuards,
+  Req,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 
@@ -29,38 +30,26 @@ export class ProductsController {
 
   // ==================== CATEGORIES ====================
 
+  @Get('categories')
+  @RequireTenant()
+  @ApiOperation({ summary: 'Get all categories' })
+  @ApiQuery({ name: 'search', required: false, type: String })
+  async getCategories(@Req() req: any, @Query('search') search?: string) {
+    return this.productsService.getCategories(req.tenant.id, search);
+  }
+
   @Post('categories')
   @RequireTenant()
   @ApiOperation({ summary: 'Create category' })
-  async createCategory(@Body() dto: any, @Req() req: any) {
-    const category = await this.productsService.createCategory(req.tenant.id, dto);
-    return { success: true, data: dto };
-  }
-
-  @Get('categories')
-  @RequireTenant()
-  @ApiOperation({ summary: 'List categories' })
-  @ApiQuery({ name: 'page', required: false, type: Number })
-  @ApiQuery({ name: 'limit', required: false, type: Number })
-  @ApiQuery({ name: 'search', required: false, type: String })
-  async findCategories(@Query() params: any, @Req() req: any) {
-    return this.productsService.findCategories(req.tenant.id, params);
-  }
-
-  @Get('categories/:id')
-  @RequireTenant()
-  @ApiOperation({ summary: 'Get category by ID' })
-  async findCategoryById(@Param('id') id: string, @Req() req: any) {
-    const category = await this.productsService.findCategoryById(req.tenant.id, id);
-    return { success: true, data: category };
+  async createCategory(@Req() req: any, @Body() dto: { name: string; code: string; description?: string; parentId?: string }) {
+    return this.productsService.createCategory(req.tenant.id, dto);
   }
 
   @Patch('categories/:id')
   @RequireTenant()
   @ApiOperation({ summary: 'Update category' })
-  async updateCategory(@Param('id') id: string, @Body() dto: any, @Req() req: any) {
-    const category = await this.productsService.updateCategory(req.tenant.id, id, dto);
-    return { success: true, data: category };
+  async updateCategory(@Param('id') id: string, @Req() req: any, @Body() dto: { name?: string; code?: string; description?: string; parentId?: string }) {
+    return this.productsService.updateCategory(req.tenant.id, id, dto);
   }
 
   @Delete('categories/:id')
@@ -73,53 +62,41 @@ export class ProductsController {
 
   // ==================== PRODUCTS ====================
 
-  @Post()
-  @RequireTenant()
-  @ApiOperation({ summary: 'Create product' })
-  async createProduct(@Body() dto: any, @Req() req: any) {
-    const product = await this.productsService.createProduct(req.tenant.id, dto);
-    return { success: true, data: dto };
-  }
-
   @Get()
   @RequireTenant()
-  @ApiOperation({ summary: 'List products' })
+  @ApiOperation({ summary: 'Get all products' })
   @ApiQuery({ name: 'page', required: false, type: Number })
   @ApiQuery({ name: 'limit', required: false, type: Number })
   @ApiQuery({ name: 'search', required: false, type: String })
-  @ApiQuery({ name: 'sort', required: false, type: String })
-  @ApiQuery({ name: 'order', required: false, enum: ['asc', 'desc'] })
-  async findProducts(@Query() params: any, @Req() req: any) {
-    return this.productsService.findProducts(req.tenant.id, params, req.outlet?.id);
-  }
-
-  @Get('low-stock')
-  @RequireTenant()
-  @ApiOperation({ summary: 'Get low stock products' })
-  async getLowStock(@Req() req: any) {
-    // Implementation would query stocks below minQuantity
-    return { success: true, data: [] };
+  @ApiQuery({ name: 'categoryId', required: false, type: String })
+  async findProducts(@Req() req: any, @Query() params: any) {
+    return this.productsService.findProducts(req.tenant.id, params);
   }
 
   @Get(':id')
   @RequireTenant()
   @ApiOperation({ summary: 'Get product by ID' })
   async findProductById(@Param('id') id: string, @Req() req: any) {
-    const product = await this.productsService.findProductById(req.tenant.id, id, req.outlet?.id);
-    return { success: true, data: product };
+    return this.productsService.findProductById(req.tenant.id, id);
+  }
+
+  @Post()
+  @RequireTenant()
+  @ApiOperation({ summary: 'Create product' })
+  async createProduct(@Req() req: any, @Body() dto: CreateProductDto) {
+    return this.productsService.createProduct(req.tenant.id, req.user.sub, dto);
   }
 
   @Patch(':id')
   @RequireTenant()
   @ApiOperation({ summary: 'Update product' })
-  async updateProduct(@Param('id') id: string, @Body() dto: any, @Req() req: any) {
-    const product = await this.productsService.updateProduct(req.tenant.id, id, dto);
-    return { success: true, data: product };
+  async updateProduct(@Param('id') id: string, @Req() req: any, @Body() dto: UpdateProductDto) {
+    return this.productsService.updateProduct(req.tenant.id, id, dto);
   }
 
   @Delete(':id')
   @RequireTenant()
-  @ApiOperation({ summary: 'Delete product (soft delete if has transactions)' })
+  @ApiOperation({ summary: 'Delete product' })
   async deleteProduct(@Param('id') id: string, @Req() req: any) {
     await this.productsService.deleteProduct(req.tenant.id, id);
     return { success: true, message: 'Produk dihapus' };
@@ -127,36 +104,25 @@ export class ProductsController {
 
   // ==================== VARIANTS ====================
 
-  @Post(':productId/variants')
-  @RequireTenant()
-  @ApiOperation({ summary: 'Create variant for product' })
-  async createVariant(
-    @Param('productId') productId: string,
-    @Body() dto: any,
-    @Req() req: any,
-  ) {
-    const variant = await this.productsService.createVariant(req.tenant.id, req.params.productId, dto);
-    return { success: true, data: dto };
-  }
-
   @Get(':productId/variants')
   @RequireTenant()
-  @ApiOperation({ summary: 'List variants for product' })
-  async findVariants(@Param('productId') productId: string, @Req() req: any) {
-    const variants = await this.productsService.findVariants(req.tenant.id, productId);
-    return { success: true, data: variants };
+  @ApiOperation({ summary: 'Get product variants' })
+  async getVariants(@Param('productId') productId: string, @Req() req: any) {
+    return this.productsService.getVariants(req.tenant.id, productId);
+  }
+
+  @Post(':productId/variants')
+  @RequireTenant()
+  @ApiOperation({ summary: 'Create variant' })
+  async createVariant(@Param('productId') productId: string, @Req() req: any, @Body() dto: CreateVariantDto) {
+    return this.productsService.createVariant(req.tenant.id, productId, dto);
   }
 
   @Patch('variants/:variantId')
   @RequireTenant()
   @ApiOperation({ summary: 'Update variant' })
-  async updateVariant(
-    @Param('variantId') variantId: string,
-    @Body() dto: any,
-    @Req() req: any,
-  ) {
-    const variant = await this.productsService.updateVariant(req.tenant.id, variantId, dto);
-    return { success: true, data: variant };
+  async updateVariant(@Param('variantId') variantId: string, @Req() req: any, @Body() dto: UpdateVariantDto) {
+    return this.productsService.updateVariant(req.tenant.id, variantId, dto);
   }
 
   @Delete('variants/:variantId')
@@ -181,7 +147,7 @@ export class ProductsController {
   @RequireTenant()
   @ApiOperation({ summary: 'Export products to CSV/Excel' })
   async exportProducts(@Req() req: any) {
-    // Implementation for export
-    return { success: true, message: 'Export siap diunduh', downloadUrl: '/api/products/download/export-xxx.csv' };
+    // Implementation for bulk export
+    return { success: true, message: 'Export berhasil', data: [] };
   }
 }

@@ -1,6 +1,6 @@
 FROM node:20-alpine
 
-WORKDIR /app
+WORKDIR /app/apps/backend
 
 # Install dependencies for native modules
 RUN apk add --no-cache \
@@ -10,21 +10,27 @@ RUN apk add --no-cache \
     openssl \
     postgresql-client
 
-# Copy package files
-COPY package*.json ./
+# Copy apps/backend package.json for npm install
+COPY apps/backend/package*.json ./
 
-# Install dependencies
-RUN npm ci
+# Install dependencies from apps/backend package.json
+RUN npm install
 
 # Copy prisma schema
 COPY prisma ./prisma/
 
-# Generate Prisma client
-RUN npx prisma generate
+# Generate Prisma client (pin to version 5.x)
+RUN npx prisma@5 generate --schema ./prisma/schema.prisma
 
-# Copy source code
-COPY . .
+# Copy backend source and build files
+COPY apps/backend/ ./
+
+# Install swc for building
+RUN npm install @swc/cli @swc/core --save-dev
+
+# Build with SWC
+RUN sh build-swc.sh
 
 EXPOSE 3001
 
-CMD ["npm", "run", "start:dev"]
+CMD ["node", "dist/main.js"]

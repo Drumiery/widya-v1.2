@@ -2,6 +2,7 @@ import {
   Controller,
   Get,
   Query,
+  Param,
   UseGuards,
   Req,
 } from '@nestjs/common';
@@ -34,7 +35,6 @@ export class ReportsController {
   @ApiOperation({ summary: 'Get sales report for period' })
   @ApiQuery({ name: 'startDate', required: true, type: String })
   @ApiQuery({ name: 'endDate', required: true, type: String })
-  @ApiQuery({ name: 'period', required: false, enum: ['today', 'thisWeek', 'thisMonth', 'custom'] })
   async getSalesReport(@Query() params: any, @Req() req: any) {
     return this.reportsService.getSalesReport(req.tenant.id, params, req.outlet?.id);
   }
@@ -47,41 +47,12 @@ export class ReportsController {
     return this.reportsService.getStockReport(req.tenant.id, req.outlet.id);
   }
 
-  @Get('customers')
-  @RequireTenant()
-  @ApiOperation({ summary: 'Get customer report' })
-  @ApiQuery({ name: 'startDate', required: false, type: String })
-  @ApiQuery({ name: 'endDate', required: false, type: String })
-  @ApiQuery({ name: 'period', required: false, enum: ['today', 'thisWeek', 'thisMonth', 'custom'] })
-  async getCustomerReport(@Query() params: any, @Req() req: any) {
-    return this.reportsService.getCustomerReport(req.tenant.id, params);
-  }
-
-  @Get('tax')
-  @RequireTenant()
-  @ApiOperation({ summary: 'Get tax (PPN) report' })
-  @ApiQuery({ name: 'startDate', required: true, type: String })
-  @ApiQuery({ name: 'endDate', required: true, type: String })
-  async getTaxReport(@Query() params: any, @Req() req: any) {
-    return this.reportsService.getTaxReport(req.tenant.id, params, req.outlet?.id);
-  }
-
-  @Get('cash-session')
-  @RequireTenant()
-  @RequireOutlet()
-  @ApiOperation({ summary: 'Get cash session report' })
-  @ApiQuery({ name: 'startDate', required: true, type: String })
-  @ApiQuery({ name: 'endDate', required: true, type: String })
-  async getCashSessionReport(@Query() params: any, @Req() req: any) {
-    return this.reportsService.getCashSessionReport(req.tenant.id, req.outlet.id, params);
-  }
-
   @Get('export/:type')
   @RequireTenant()
-  @ApiOperation({ summary: 'Export report as CSV/Excel' })
-  @ApiQuery({ name: 'startDate', required: false, type: String })
-  @ApiQuery({ name: 'endDate', required: false, type: String })
+  @ApiOperation({ summary: 'Export report' })
+  @ApiQuery({ name: 'startDate', required: true, type: String })
+  @ApiQuery({ name: 'endDate', required: true, type: String })
   async exportReport(@Param('type') type: string, @Query() params: any, @Req() req: any) {
-    return this.reportsService.exportReport(req.tenant.id, type, params, req.outlet?.id);
+    return this.reportsService.exportReport(type, params, req.tenant.id, req.outlet?.id);
   }
 }
