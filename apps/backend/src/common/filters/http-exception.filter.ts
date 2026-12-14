@@ -7,7 +7,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
-import { QueryFailedError } from '@prisma/client/runtime/library';
+import { Prisma } from '@prisma/client';
 
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
@@ -36,7 +36,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
         message = exception.message;
         error = exception.name;
       }
-    } else if (exception instanceof QueryFailedError) {
+    } else if (this.isPrismaError(exception)) {
       status = HttpStatus.BAD_REQUEST;
       message = 'Query database gagal';
       error = 'Database Error';
@@ -71,5 +71,14 @@ export class HttpExceptionFilter implements ExceptionFilter {
     };
 
     response.status(status).json(errorResponse);
+  }
+
+  private isPrismaError(exception: unknown): exception is Prisma.PrismaClientKnownRequestError {
+    return (
+      exception instanceof Object &&
+      'code' in exception &&
+      typeof (exception as any).code === 'string' &&
+      (exception as any).code.startsWith('P')
+    );
   }
 }

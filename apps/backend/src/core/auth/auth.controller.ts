@@ -8,16 +8,17 @@ import {
   Res,
   HttpCode,
   HttpStatus,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
-import { Response, Request } from 'express';
+import type { Response, Request } from 'express';
 
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
-import { CurrentUser, CurrentMembership, CurrentTenant } from '../../common/decorators';
+import { CurrentUser, CurrentMembership } from '../../common/decorators';
 
 @ApiTags('Authentication')
 @Controller('auth')
@@ -27,15 +28,17 @@ export class AuthController {
   @Post('login')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'User login' })
-  async login(@Body() dto: LoginDto, @Res({ passthrough: true }) res: Response) {
+  async login(
+    @Body() dto: LoginDto,
+    @Res({ passthrough: true }) res: Response,
+  ) {
     const result = await this.authService.login(dto);
 
-    // Set refresh token as httpOnly cookie
     res.cookie('refreshToken', result.refreshToken, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'lax',
-      maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
+      maxAge: 7 * 24 * 60 * 60 * 1000,
     });
 
     return {
@@ -51,7 +54,10 @@ export class AuthController {
   @Post('register')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Register new user (create tenant)' })
-  async register(@Body() dto: RegisterDto, @Res({ passthrough: true }) res: Response) {
+  async register(
+    @Body() dto: RegisterDto,
+    @Res({ passthrough: true }) res: Response,
+  ) {
     const result = await this.authService.register(dto);
 
     res.cookie('refreshToken', result.refreshToken, {
@@ -104,11 +110,17 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Logout user' })
-  async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    const userId = req.user.sub;
+  async logout(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const authUser = req.authUser as { sub: string } | undefined;
+    if (!authUser) {
+      throw new UnauthorizedException('User tidak ditemukan');
+    }
     const refreshToken = req.cookies?.refreshToken;
 
-    await this.authService.logout(userId, refreshToken);
+    await this.authService.logout(authUser.sub, refreshToken);
 
     res.clearCookie('refreshToken');
 
@@ -120,9 +132,15 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Logout from all devices' })
-  async logoutAll(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    const userId = req.user.sub;
-    await this.authService.logoutAll(userId);
+  async logoutAll(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const authUser = req.authUser as { sub: string } | undefined;
+    if (!authUser) {
+      throw new UnauthorizedException('User tidak ditemukan');
+    }
+    await this.authService.logoutAll(authUser.sub);
 
     res.clearCookie('refreshToken');
 
@@ -133,19 +151,22 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Get current user profile' })
-  async me(@CurrentUser() user: any, @CurrentMembership() membership: any) {
+  async me(
+    @CurrentUser() authUser: any,
+    @CurrentMembership() membership: any,
+  ) {
     return {
       success: true,
       data: {
         user: {
-          id: user.id,
-          email: user.email,
-          fullName: user.fullName,
-          phone: user.phone,
-          avatar: user.avatar,
-          isActive: user.isActive,
-          lastLoginAt: user.lastLoginAt,
-          createdAt: user.createdAt,
+          id: authUser.id,
+          email: authUser.email,
+          fullName: authUser.fullName,
+          phone: authUser.phone,
+          avatar: authUser.avatar,
+          isActive: authUser.isActive,
+          lastLoginAt: authUser.lastLoginAt,
+          createdAt: authUser.createdAt,
         },
         membership,
       },

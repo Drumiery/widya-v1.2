@@ -2,125 +2,87 @@ import {
   Controller,
   Get,
   Post,
-  Patch,
-  Delete,
-  Param,
   Body,
-  Query,
+  Param,
   UseGuards,
   Req,
+  ForbiddenException,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import type { Request } from 'express';
+
+import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { RolesGuard } from '../../common/guards/roles.guard';
+import { Roles, RequireTenant, RequireOutlet } from '../../common/decorators';
 
 import { TenantService } from './tenant.service';
 import { CreateTenantDto } from './dto/create-tenant.dto';
 import { UpdateTenantDto } from './dto/update-tenant.dto';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
-import { RolesGuard } from '../../common/guards/roles.guard';
-import { Roles, RequireTenant, ForbiddenException } from '../../common/decorators';
 
 @ApiTags('Tenant')
-@ApiBearerAuth()
-@UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('tenants')
+@UseGuards(JwtAuthGuard, RolesGuard)
+@RequireTenant()
+@ApiBearerAuth()
 export class TenantController {
   constructor(private tenantService: TenantService) {}
 
   @Post()
   @Roles('SUPER_ADMIN')
-  @ApiOperation({ summary: 'Create new tenant (super admin only)' })
-  async create(@Body() dto: CreateTenantDto, @Req() req: any) {
-    const tenant = await this.tenantService.create(dto, req.user.sub);
-    return { success: true, data: tenant };
+  @ApiOperation({ summary: 'Create tenant (Super Admin only)' })
+  async createTenant(@Body() dto: CreateTenantDto) {
+    return this.tenantService.createTenant(dto);
   }
 
   @Get()
   @Roles('SUPER_ADMIN')
-  @ApiOperation({ summary: 'List all tenants (super admin only)' })
-  @ApiQuery({ name: 'page', required: false, type: Number })
-  @ApiQuery({ name: 'limit', required: false, type: Number })
-  @ApiQuery({ name: 'search', required: false, type: String })
-  @ApiQuery({ name: 'status', required: false, type: String })
-  async findAll(
-    @Query('page') page?: number,
-    @Query('limit') limit?: number,
-    @Query('search') search?: string,
-    @Query('status') status?: string,
-  ) {
-    return this.tenantService.findAll({ page, limit, search, status });
+  @ApiOperation({ summary: 'Get all tenants (Super Admin only)' })
+  async getTenants() {
+    return this.tenantService.getTenants();
   }
 
   @Get('me')
   @RequireTenant()
-  @ApiOperation({ summary: 'Get current tenant info' })
-  async me(@Req() req: any) {
-    const tenant = await this.tenantService.findById(req.tenant.id);
-    return { success: true, data: tenant };
+  @RequireOutlet()
+  @Roles('OWNER', 'MANAGER')
+  @ApiOperation({ summary: 'Get current tenant' })
+  async getMyTenant(@Req() req: Request) {
+    const tenant = req.tenant;
+    if (!tenant) throw new ForbiddenException('Tenant tidak ditemukan');
+    return this.tenantService.getTenantById(tenant.id);
   }
 
   @Get(':id')
-  @Roles('SUPER_ADMIN')
-  @ApiOperation({ summary: 'Get tenant by ID (super admin only)' })
-  async findById(@Param('id') id: string) {
-    const tenant = await this.tenantService.findById(id);
-    return { success: true, data: tenant };
-  }
-
-  @Get('slug/:slug')
-  @ApiOperation({ summary: 'Get tenant by slug (public)' })
-  async findBySlug(@Param('slug') slug: string) {
-    const tenant = await this.tenantService.findBySlug(slug);
-    return { success: true, data: tenant };
-  }
-
-  @Patch(':id')
-  @Roles('SUPER_ADMIN', 'OWNER')
   @RequireTenant()
-  @ApiOperation({ summary: 'Update tenant' })
-  async update(@Param('id') id: string, @Body() dto: UpdateTenantDto, @Req() req: any) {
-    if (req.membership?.role?.name !== 'SUPER_ADMIN' && req.membership?.tenantId !== id) {
+  @Roles('SUPER_ADMIN', 'OWNER')
+  @ApiOperation({ summary: 'Get tenant by ID' })
+  async getTenant(@Req() req: Request, @Param('id') id: string) {
+    const membership = req.membership;
+    const isSuperAdmin = req.authUser?.isSuperAdmin;
+
+    if (!isSuperAdmin && membership?.tenantId !== id) {
       throw new ForbiddenException('Tidak memiliki akses ke tenant ini');
     }
 
-    const tenant = await this.tenantService.update(id, dto);
-    return { success: true, data: tenant };
+    return this.tenantService.getTenantById(id);
   }
 
-  @Delete(':id')
-  @Roles('SUPER_ADMIN')
-  @ApiOperation({ summary: 'Delete tenant (super admin only)' })
-  async delete(@Param('id') id: string) {
-    await this.tenantService.delete(id);
-    return { success: true, message: 'Tenant berhasil dihapus' };
-  }
-
-  @Get(':id/settings')
+  @Post(':id')
   @RequireTenant()
-  @ApiOperation({ summary: 'Get tenant settings' })
-  async getSettings(@Param('id') id: string, @Req() req: any) {
-    if (req.membership?.tenantId !== id) {
-      throw new ForbiddenException('Tidak memiliki akses');
-    }
-
-    const settings = await this.tenantService.getSettings(id);
-    return { success: true, data: settings };
-  }
-
-  @Patch(':id/settings/:key')
-  @RequireTenant()
-  @Roles('OWNER', 'MANAGER')
-  @ApiOperation({ summary: 'Update tenant setting' })
-  async updateSetting(
+  @Roles('SUPER_ADMIN', 'OWNER')
+  @ApiOperation({ summary: 'Update tenant' })
+  async updateTenant(
+    @Req() req: Request,
     @Param('id') id: string,
-    @Param('key') key: string,
-    @Body('value') value: any,
-    @Req() req: any,
+    @Body() dto: UpdateTenantDto,
   ) {
-    if (req.membership?.tenantId !== id) {
-      throw new ForbiddenException('Tidak memiliki akses');
+    const membership = req.membership;
+    const isSuperAdmin = req.authUser?.isSuperAdmin;
+
+    if (!isSuperAdmin && membership?.tenantId !== id) {
+      throw new ForbiddenException('Tidak memiliki akses ke tenant ini');
     }
 
-    const setting = await this.tenantService.updateSetting(id, key, value);
-    return { success: true, data: setting };
+    return this.tenantService.updateTenant(id, dto);
   }
 }

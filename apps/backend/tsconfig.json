@@ -40,7 +40,9 @@
       "@widya/shared-types": ["../../packages/shared-types/src"],
       "@widya/shared-utils": ["../../packages/shared-utils/src"],
       "@widya/api-contracts": ["../../packages/api-contracts/src"]
-    }
+    },
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true
   },
   "include": ["src/**/*", "test/**/*", "prisma/**/*"],
   "exclude": ["node_modules", "dist", "**/node_modules/**", "**/dist/**"]

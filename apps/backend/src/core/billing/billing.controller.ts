@@ -1,69 +1,84 @@
-import { Controller, Get, Post, Param, Body, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Param,
+  UseGuards,
+  Req,
+} from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import type { Request } from 'express';
 
-import { BillingService } from './billing.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
-import { Roles, RequireTenant } from '../../common/decorators';
+import { Roles } from '../../common/decorators';
+
+import { BillingService } from './billing.service';
+import { CreateSubscriptionDto } from './dto/create-subscription.dto';
+import { UpdateSubscriptionDto } from './dto/update-subscription.dto';
 
 @ApiTags('Billing')
-@ApiBearerAuth()
-@UseGuards(/* JwtAuthGuard, RolesGuard */)
 @Controller('billing')
+@UseGuards(JwtAuthGuard, RolesGuard)
+@ApiBearerAuth()
 export class BillingController {
   constructor(private billingService: BillingService) {}
 
-  @Post('subscription')
-  @ApiOperation({ summary: 'Create subscription for tenant' })
+  @Post('subscriptions')
+  @Roles('OWNER', 'MANAGER')
+  @ApiOperation({ summary: 'Create subscription' })
   async createSubscription(
-    @Body() body: { plan: string; billingCycle: string },
-    @Req() req: any,
+    @Req() req: Request,
+    @Body() dto: CreateSubscriptionDto,
   ) {
-    const subscription = await this.billingService.createSubscription(
-      req.tenant.id,
-      body.plan,
-      body.billingCycle,
-    );
-    return { success: true, data: subscription };
+    const membership = req.membership as { tenantId: string } | undefined;
+    if (!membership) throw new Error('Unauthorized');
+
+    return this.billingService.createSubscription(membership.tenantId, dto);
   }
 
-  @Get('subscription')
-  @RequireTenant()
-  @ApiOperation({ summary: 'Get current subscription' })
-  async getSubscription(@Req() req: any) {
-    const subscription = await this.billingService.getSubscription(req.tenant.id);
-    return { success: true, data: subscription };
+  @Get('subscriptions')
+  @Roles('OWNER', 'MANAGER', 'ACCOUNTANT')
+  @ApiOperation({ summary: 'Get subscriptions' })
+  async getSubscriptions(@Req() req: Request) {
+    const membership = req.membership as { tenantId: string } | undefined;
+    if (!membership) throw new Error('Unauthorized');
+
+    return this.billingService.getSubscriptions(membership.tenantId);
   }
 
-  @Post('subscription/cancel')
-  @RequireTenant()
+  @Get('subscriptions/:id')
+  @Roles('OWNER', 'MANAGER', 'ACCOUNTANT')
+  @ApiOperation({ summary: 'Get subscription by ID' })
+  async getSubscription(@Req() req: Request, @Param('id') id: string) {
+    const membership = req.membership as { tenantId: string } | undefined;
+    if (!membership) throw new Error('Unauthorized');
+
+    return this.billingService.getSubscription(membership.tenantId, id);
+  }
+
+  @Post('subscriptions/:id')
+  @Roles('OWNER', 'MANAGER')
+  @ApiOperation({ summary: 'Update subscription' })
+  async updateSubscription(
+    @Req() req: Request,
+    @Param('id') id: string,
+    @Body() dto: UpdateSubscriptionDto,
+  ) {
+    const membership = req.membership as { tenantId: string } | undefined;
+    if (!membership) throw new Error('Unauthorized');
+
+    return this.billingService.updateSubscription(membership.tenantId, id, dto);
+  }
+
+  @Post('subscriptions/:id/cancel')
+  @Roles('OWNER')
   @ApiOperation({ summary: 'Cancel subscription' })
-  async cancelSubscription(@Req() req: any) {
-    await this.billingService.cancelSubscription(req.tenant.id);
-    return { success: true, message: 'Subscription dibatalkan' };
-  }
+  async cancelSubscription(@Req() req: Request, @Param('id') id: string) {
+    const membership = req.membership as { tenantId: string } | undefined;
+    if (!membership) throw new Error('Unauthorized');
 
-  @Post('subscription/renew')
-  @RequireTenant()
-  @ApiOperation({ summary: 'Renew subscription' })
-  async renewSubscription(@Req() req: any) {
-    const subscription = await this.billingService.renewSubscription(req.tenant.id);
-    return { success: true, data: subscription };
-  }
-
-  @Get('limits')
-  @RequireTenant()
-  @ApiOperation({ summary: 'Check usage limits' })
-  async checkLimits(@Req() req: any) {
-    const limits = await this.billingService.checkLimits(req.tenant.id);
-    return { success: true, data: limits };
-  }
-
-  @Get('invoice')
-  @RequireTenant()
-  @ApiOperation({ summary: 'Generate invoice' })
-  async generateInvoice(@Req() req: any) {
-    const invoice = await this.billingService.generateInvoice(req.tenant.id);
-    return { success: true, data: invoice };
+    return this.billingService.cancelSubscription(membership.tenantId, id);
   }
 }

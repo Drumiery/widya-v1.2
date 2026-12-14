@@ -1,24 +1,17 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
-import { ConfigService } from '@nestjs/config';
-import { PrismaService } from '../../prisma/prisma.service';
+import { PrismaService } from '../../../prisma/prisma.service';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
   constructor(
-    private configService: ConfigService,
     private prisma: PrismaService,
   ) {
     super({
-      jwtFromRequest: ExtractJwt.fromExtractors([
-        ExtractJwt.fromAuthHeaderAsBearerToken(),
-        ExtractJwt.fromCookie('refreshToken'),
-      ]),
+      jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
-      secretOrKey: configService.get<string>('JWT_SECRET'),
-      issuer: 'widya-v1.2',
-      audience: 'widya-api',
+      secretOrKey: process.env.JWT_SECRET || 'default-secret',
     });
   }
 
@@ -27,18 +20,14 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       where: { id: payload.sub },
       include: {
         memberships: {
-          where: { isDefault: true },
-          include: {
-            tenant: true,
-            role: true,
-            outlet: true,
-          },
+          where: { tenantId: payload.tenantId },
+          include: { role: true, outlet: true },
         },
       },
     });
 
-    if (!user || !user.isActive) {
-      throw new UnauthorizedException('User tidak ditemukan atau tidak aktif');
+    if (!user) {
+      throw new UnauthorizedException('User tidak ditemukan');
     }
 
     const membership = user.memberships[0];
@@ -46,10 +35,8 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     return {
       sub: user.id,
       email: user.email,
-      fullName: user.fullName,
-      tenantId: membership?.tenantId,
-      outletId: membership?.outletId,
-      role: membership?.role?.name,
+      userId: user.id,
+      tenantId: payload.tenantId,
       membership,
     };
   }

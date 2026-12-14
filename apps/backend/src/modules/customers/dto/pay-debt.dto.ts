@@ -1,28 +1,28 @@
-import { IsString, IsUUID, IsNumber, IsEnum, Min, IsOptional } from 'class-validator';
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsString, IsNumber, IsEnum, IsOptional, Min } from 'class-validator';
+import { ApiProperty } from '@nestjs/swagger';
 import { PaymentMethod } from '@prisma/client';
 
 export class PayDebtDto {
-  @ApiProperty({ example: 'uuid-debt' })
-  @IsUUID()
-  debtId: string;
+  @ApiProperty()
+  @IsString()
+  debtId: string = '';
 
-  @ApiProperty({ example: 500000 })
+  @ApiProperty()
   @IsNumber()
   @Min(1)
-  amount: number;
+  amount: number = 0;
 
-  @ApiProperty({ enum: PaymentMethod, example: 'CASH' })
-  @IsEnum(['CASH', 'QRIS', 'CARD', 'TRANSFER', 'EWALLET', 'CREDIT', 'OTHER'])
-  method: PaymentMethod;
+  @ApiProperty({ enum: PaymentMethod })
+  @IsEnum(PaymentMethod)
+  method: PaymentMethod = PaymentMethod.CASH;
 
-  @ApiPropertyOptional({ example: 'PAY-2024-001' })
+  @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
-  reference?: string;
+  reference?: string = '';
 
-  @ApiPropertyOptional({ example: 'Bayar cicilan bulan ini' })
+  @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
-  notes?: string;
+  notes?: string = '';
 }

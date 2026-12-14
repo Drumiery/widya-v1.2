@@ -1,55 +1,26 @@
-import {
-  IsString,
-  IsOptional,
-  MaxLength,
-  IsEnum,
-  Matches,
-} from 'class-validator';
-import { ApiPropertyOptional } from '@nestjs/swagger';
-import { PlanType, TenantStatus } from '@prisma/client';
+import { IsString, IsOptional, MinLength } from 'class-validator';
+import { ApiProperty } from '@nestjs/swagger';
 
 export class UpdateTenantDto {
-  @ApiPropertyOptional({ example: 'Toko Makmur Jaya Baru' })
+  @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
-  @MaxLength(100)
-  name?: string;
+  @MinLength(2)
+  name?: string = '';
 
-  @ApiPropertyOptional({ example: 'tokomakmurbaru' })
+  @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
-  @MinLength(3)
-  @MaxLength(50)
-  @Matches(/^[a-z0-9-]+$/, {
-    message: 'Slug hanya boleh huruf kecil, angka, dan strip',
-  })
-  slug?: string;
+  domain?: string = '';
 
-  @ApiPropertyOptional({ example: 'tokoku.com' })
+  @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
-  @Matches(/^[a-z0-9.-]+\.[a-z]{2,}$/i, {
-    message: 'Format domain tidak valid',
-  })
-  domain?: string;
+  logo?: string = '';
 
-  @ApiPropertyOptional({ enum: PlanType, example: 'PROFESSIONAL' })
-  @IsOptional()
-  @IsEnum(['FREE', 'STARTER', 'PROFESSIONAL', 'ENTERPRISE'])
-  plan?: PlanType;
-
-  @ApiPropertyOptional({ enum: TenantStatus, example: 'ACTIVE' })
-  @IsOptional()
-  @IsEnum(['ACTIVE', 'SUSPENDED', 'TRIAL', 'EXPIRED'])
-  status?: TenantStatus;
-
-  @ApiPropertyOptional({ example: 'https://example.com/logo.png' })
+  @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
-  @MaxLength(500)
-  logo?: string;
-
-  @ApiPropertyOptional({ example: { theme: 'dark', language: 'id' } })
-  @IsOptional()
-  settings?: Record<string, any>;
+  @MinLength(2)
+  outletName?: string = '';
 }

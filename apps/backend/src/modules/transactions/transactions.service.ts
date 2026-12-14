@@ -159,7 +159,7 @@ export class TransactionsService {
             variantId: item.variantId,
             type: 'SALE',
             quantity: item.quantity,
-            previousQty: 0, // Will be calculated from stock
+            previousQty: 0,
             newQty: 0,
             reference: dto.receiptNumber,
             userId: dto.userId,
@@ -211,6 +211,7 @@ export class TransactionsService {
               lastOrderAt: new Date(),
             },
           });
+        }
       }
 
       return transaction;
@@ -260,9 +261,9 @@ export class TransactionsService {
           user: { select: { id: true, fullName: true } },
           outlet: { select: { id: true, name: true, code: true } },
         },
-      ]),
+      }),
       this.prisma.transaction.count({ where }),
-    );
+    ]);
 
     return {
       data: transactions,
@@ -499,7 +500,7 @@ export class TransactionsService {
     const [transactions, stats] = await Promise.all([
       this.prisma.transaction.findMany({
         where,
-        include: { payments: true, items: true, outlet: true },
+        include: { payments: true, items: true },
       }),
       this.prisma.transaction.aggregate({
         where,
@@ -508,19 +509,16 @@ export class TransactionsService {
       }),
     ]);
 
-    // Group by day
-    const dailySales = transactions.reduce((acc, t) => {
-      const day = t.createdAt.toISOString().split('T')[0];
-      if (!acc[day]) acc[day] = { date: day, total: 0, count: 0 };
-      acc[day].total += Number(t.total);
-      acc[day].count += 1;
-      return acc;
-    }, {} as Record<string, { date: string; total: number; count: number }>);
-
     const paymentBreakdown = transactions.reduce((acc, t) => {
       for (const p of t.payments) {
         acc[p.method] = (acc[p.method] || 0) + Number(p.amount);
       }
+      return acc;
+    }, {} as Record<string, number>);
+
+    const topProducts = transactions.flatMap((t) => t.items).reduce((acc, item) => {
+      const key = `${item.productName} ${item.variantName || ''}`.trim();
+      acc[key] = (acc[key] || 0) + Number(item.quantity);
       return acc;
     }, {} as Record<string, number>);
 
@@ -532,10 +530,108 @@ export class TransactionsService {
         totalSubtotal: stats._sum.subtotal || 0,
         totalDiscount: stats._sum.discountAmount || 0,
         totalTax: stats._sum.taxAmount || 0,
-        avgTransaction: stats._count ? Number(stats._sum.total) / stats._count : 0,
       },
-      dailySales: Object.values(dailySales).sort((a, b) => a.date.localeCompare(b.date)),
       paymentBreakdown,
+      topProducts: Object.entries(topProducts)
+        .sort(([, a], [, b]) => b - a)
+        .slice(0, 10)
+        .map(([name, qty]) => ({ name, quantity: qty })),
+      transactions: transactions.map((t) => ({
+        receiptNumber: t.receiptNumber,
+        total: t.total,
+        payments: t.payments.map((p) => ({ method: p.method, amount: p.amount })),
+        customer: t.customer?.name,
+        createdAt: t.createdAt,
+      })),
+    };
+  }
+
+  async getStockReport(tenantId: string, outletId?: string) {
+    const where: any = { tenantId };
+    if (outletId) where.outletId = outletId;
+
+    const stocks = await this.prisma.stock.findMany({
+      where,
+      include: {
+        variant: { include: { product: true } },
+        outlet: { select: { id: true, name: true, code: true } },
+      },
+    });
+
+    const lowStock = stocks.filter((s) => Number(s.quantity) <= Number(s.minQuantity));
+    const outOfStock = stocks.filter((s) => Number(s.quantity) <= 0);
+
+    return {
+      summary: {
+        totalVariants: stocks.length,
+        lowStockCount: lowStock.length,
+        outOfStockCount: outOfStock.length,
+      },
+      lowStock: lowStock.map((s) => ({
+        id: s.id,
+        productName: s.variant.product.name,
+        variantName: s.variant.name,
+        sku: s.variant.sku,
+        outlet: s.outlet.name,
+        quantity: s.quantity,
+        minQuantity: s.minQuantity,
+      })),
+      outOfStock: outOfStock.map((s) => ({
+        id: s.id,
+        productName: s.variant.product.name,
+        variantName: s.variant.name,
+        sku: s.variant.sku,
+        outlet: s.outlet.name,
+      })),
+    };
+  }
+
+  async getTaxReport(tenantId: string, params: any, outletId?: string) {
+    const { startDate, endDate } = params;
+    const start = new Date(params.startDate);
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(params.endDate);
+    end.setHours(23, 59, 59, 999);
+
+    const where: any = { tenantId, createdAt: { gte: start, lte: end }, status: 'COMPLETED', taxEnabled: true };
+    if (outletId) where.outletId = outletId;
+
+    const transactions = await this.prisma.transaction.findMany({
+      where,
+      include: { items: true },
+    });
+
+    const taxData = transactions.reduce((acc, t) => {
+      const taxableItems = t.items.filter((i) => Number(i.taxAmount) > 0);
+      for (const item of taxableItems) {
+        const key = `${t.receiptNumber}-${item.id}`;
+        acc[key] = {
+          receiptNumber: t.receiptNumber,
+          date: t.createdAt,
+          productName: item.productName,
+          variantName: item.variantName,
+          quantity: item.quantity,
+          price: item.price,
+          taxRate: item.taxRate,
+          taxAmount: item.taxAmount,
+          total: item.total,
+        };
+      }
+      return acc;
+    }, {} as Record<string, any>);
+
+    const totalTax = transactions.reduce((sum, t) => sum + Number(t.taxAmount || 0), 0);
+    const totalSales = transactions.reduce((sum, t) => sum + Number(t.total || 0), 0);
+
+    return {
+      period: { start, end },
+      summary: {
+        totalTransactions: transactions.length,
+        totalSales,
+        totalTax,
+        taxRate: totalSales > 0 ? (totalTax / totalSales) * 100 : 0,
+      },
+      details: Object.values(taxData),
     };
   }
 }

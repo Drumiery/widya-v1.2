@@ -1,29 +1,25 @@
-import { IsString, IsOptional, IsUUID } from 'class-validator';
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsString, IsOptional } from 'class-validator';
+import { ApiProperty } from '@nestjs/swagger';
 
 export class AssignRoleDto {
-  @ApiProperty({ example: 'user-uuid' })
+  @ApiProperty()
   @IsString()
-  @IsUUID()
-  userId: string;
+  userId: string = '';
 
-  @ApiProperty({ example: 'tenant-uuid' })
+  @ApiProperty()
   @IsString()
-  @IsUUID()
-  tenantId: string;
+  tenantId: string = '';
 
-  @ApiProperty({ example: 'role-uuid' })
+  @ApiProperty()
   @IsString()
-  @IsUUID()
-  roleId: string;
+  roleId: string = '';
 
-  @ApiPropertyOptional({ example: 'outlet-uuid' })
+  @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
-  @IsUUID()
-  outletId?: string;
+  outletId?: string = '';
 
-  @ApiPropertyOptional({ example: false })
+  @ApiProperty({ required: false, default: false })
   @IsOptional()
-  isDefault?: boolean;
+  isDefault?: boolean = false;
 }

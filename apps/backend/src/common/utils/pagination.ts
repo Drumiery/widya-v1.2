@@ -33,7 +33,8 @@ export function paginate<T>(
   total: number,
   params: PaginationParams,
 ): PaginatedResult<T> {
-  const { page, limit } = params;
+  const page = params.page ?? 1;
+  const limit = params.limit ?? 20;
   const totalPages = Math.ceil(total / limit);
 
   return {

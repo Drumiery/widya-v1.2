@@ -1,71 +1,48 @@
-import {
-  IsString,
-  IsEmail,
-  MinLength,
-  MaxLength,
-  IsOptional,
-  IsEnum,
-  Matches,
-} from 'class-validator';
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { PlanType } from '@prisma/client';
+import { IsString, IsEmail, IsOptional, MinLength } from 'class-validator';
+import { ApiProperty } from '@nestjs/swagger';
 
 export class CreateTenantDto {
-  @ApiProperty({ example: 'Toko Makmur Jaya' })
+  @ApiProperty()
   @IsString()
   @MinLength(2)
-  @MaxLength(100)
-  name: string;
+  name: string = '';
 
-  @ApiProperty({ example: 'tokomakmur' })
+  @ApiProperty()
   @IsString()
   @MinLength(3)
-  @MaxLength(50)
-  @Matches(/^[a-z0-9-]+$/, {
-    message: 'Slug hanya boleh huruf kecil, angka, dan strip',
-  })
-  slug: string;
+  slug: string = '';
 
-  @ApiPropertyOptional({ example: 'tokoku.com' })
+  @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
-  @Matches(/^[a-z0-9.-]+\.[a-z]{2,}$/i, {
-    message: 'Format domain tidak valid',
-  })
-  domain?: string;
+  domain?: string = '';
 
-  @ApiPropertyOptional({ enum: PlanType, example: 'STARTER' })
+  @ApiProperty({ required: false })
   @IsOptional()
-  @IsEnum(['FREE', 'STARTER', 'PROFESSIONAL', 'ENTERPRISE'])
-  plan?: 'FREE' | 'STARTER' | 'PROFESSIONAL' | 'ENTERPRISE';
+  @IsString()
+  logo?: string = '';
 
-  @ApiProperty({ example: 'Budi Santoso' })
+  @ApiProperty()
   @IsString()
   @MinLength(2)
-  @MaxLength(100)
-  ownerName: string;
+  ownerName: string = '';
 
-  @ApiProperty({ example: 'owner@tokoku.com' })
+  @ApiProperty()
   @IsEmail()
-  ownerEmail: string;
+  ownerEmail: string = '';
 
-  @ApiProperty({ example: 'Password123!' })
+  @ApiProperty()
   @IsString()
   @MinLength(8)
-  @MaxLength(50)
-  ownerPassword: string;
+  ownerPassword: string = '';
 
-  @ApiPropertyOptional({ example: '081234567890' })
+  @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
-  @Matches(/^(\+62|62|0)8[1-9][0-9]{7,9}$/, {
-    message: 'Format nomor HP Indonesia tidak valid',
-  })
-  ownerPhone?: string;
+  ownerPhone?: string = '';
 
-  @ApiPropertyOptional({ example: 'Cabang Utama' })
+  @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
-  @MaxLength(100)
-  outletName?: string;
+  outletName?: string = '';
 }

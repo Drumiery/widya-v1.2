@@ -1,20 +1,22 @@
-import { IsString, IsArray, IsOptional, MaxLength } from 'class-validator';
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsString, IsArray, IsOptional } from 'class-validator';
+import { ApiProperty } from '@nestjs/swagger';
 
 export class CreateRoleDto {
-  @ApiProperty({ example: 'CUSTOM_MANAGER' })
+  @ApiProperty()
   @IsString()
-  @MaxLength(50)
-  name: string;
+  name: string = '';
 
-  @ApiPropertyOptional({ example: 'Manajer custom dengan akses terbatas' })
+  @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
-  @MaxLength(255)
-  description?: string;
+  description?: string = '';
 
-  @ApiProperty({ example: ['product:read', 'product:create', 'stock:read'] })
+  @ApiProperty({ type: [String] })
   @IsArray()
   @IsString({ each: true })
-  permissions: string[];
+  permissions: string[] = [];
+
+  @ApiProperty({ required: false, default: false })
+  @IsOptional()
+  isSystem?: boolean = false;
 }

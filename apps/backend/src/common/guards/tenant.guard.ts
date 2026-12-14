@@ -1,6 +1,6 @@
 import { Injectable, CanActivate, ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { REQUIRE_TENANT_KEY, REQUIRE_OUTLET_KEY } from '../decorators/roles.decorator';
+import { REQUIRE_TENANT_KEY, REQUIRE_OUTLET_KEY } from '../decorators';
 
 @Injectable()
 export class TenantGuard implements CanActivate {

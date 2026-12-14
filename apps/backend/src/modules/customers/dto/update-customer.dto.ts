@@ -1,60 +1,53 @@
-import { IsString, IsEmail, IsOptional, IsNumber, IsEnum, MaxLength, MinLength, IsArray } from 'class-validator';
-import { ApiPropertyOptional } from '@nestjs/swagger';
+import { IsString, IsEmail, IsOptional, IsPhoneNumber, IsEnum, IsNumber, Min, IsArray, Matches } from 'class-validator';
+import { ApiProperty } from '@nestjs/swagger';
 import { CustomerTier, Gender } from '@prisma/client';
 
 export class UpdateCustomerDto {
-  @ApiPropertyOptional({ example: 'Budi Santoso Baru' })
+  @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
   @MinLength(2)
-  @MaxLength(100)
-  name?: string;
+  name?: string = '';
 
-  @ApiPropertyOptional({ example: '081234567890' })
+  @ApiProperty({ required: false })
   @IsOptional()
-  @IsString()
-  @Matches(/^(\+62|62|0)8[1-9][0-9]{7,9}$/, {
-    message: 'Format nomor HP Indonesia tidak valid',
-  })
-  phone?: string;
+  @IsPhoneNumber('ID')
+  phone?: string = '';
 
-  @ApiPropertyOptional({ example: 'budi.baru@email.com' })
+  @ApiProperty({ required: false })
   @IsOptional()
   @IsEmail()
-  email?: string;
+  email?: string = '';
 
-  @ApiPropertyOptional({ example: 'Jl. Merdeka No. 123, Jakarta' })
+  @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
-  address?: string;
+  address?: string = '';
 
-  @ApiPropertyOptional({ example: '1990-01-01' })
+  @ApiProperty({ required: false })
   @IsOptional()
-  @IsString()
-  birthDate?: string;
-
-  @ApiPropertyOptional({ enum: Gender, example: 'MALE' })
-  @IsOptional()
-  @IsEnum(['MALE', 'FEMALE', 'OTHER'])
+  @IsEnum(Gender)
   gender?: Gender;
 
-  @ApiPropertyOptional({ example: 10000000 })
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsEnum(CustomerTier)
+  tier?: CustomerTier;
+
+  @ApiProperty({ required: false })
   @IsOptional()
   @IsNumber()
   @Min(0)
-  creditLimit?: number;
+  creditLimit?: number = 0;
 
-  @ApiPropertyOptional({ example: 'Pelanggan VIP' })
+  @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
-  notes?: string;
+  notes?: string = '';
 
-  @ApiPropertyOptional({ example: ['vip', 'loyal'] })
+  @ApiProperty({ required: false, type: [String] })
   @IsOptional()
   @IsArray()
   @IsString({ each: true })
-  tags?: string[];
-
-  @IsOptional()
-  isActive?: boolean;
+  tags: string[] = [];
 }

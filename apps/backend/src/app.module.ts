@@ -18,12 +18,11 @@ import { OutletsModule } from './modules/outlets/outlets.module';
 import { SettingsModule } from './modules/settings/settings.module';
 import { ReportsModule } from './modules/reports/reports.module';
 
-import { configuration } from './config/configuration';
+import configuration from './config/configuration';
 import { validationSchema } from './config/validation';
 
 @Module({
   imports: [
-    // Configuration
     ConfigModule.forRoot({
       isGlobal: true,
       load: [configuration],
@@ -31,7 +30,6 @@ import { validationSchema } from './config/validation';
       envFilePath: ['.env.local', '.env'],
     }),
 
-    // Rate limiting
     ThrottlerModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
@@ -45,16 +43,11 @@ import { validationSchema } from './config/validation';
       }),
     }),
 
-    // Database
     PrismaModule,
-
-    // Core modules
     AuthModule,
     TenantModule,
     RbacModule,
     BillingModule,
-
-    // Domain modules
     ProductsModule,
     StockModule,
     TransactionsModule,

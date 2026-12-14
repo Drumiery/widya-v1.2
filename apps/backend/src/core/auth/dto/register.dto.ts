@@ -1,47 +1,38 @@
-import {
-  IsEmail,
-  IsString,
-  MinLength,
-  MaxLength,
-  IsOptional,
-  Matches,
-} from 'class-validator';
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsEmail, IsString, MinLength, IsOptional, IsPhoneNumber } from 'class-validator';
+import { ApiProperty } from '@nestjs/swagger';
 
 export class RegisterDto {
-  @ApiProperty({ example: 'owner@toko.com' })
+  @ApiProperty({ example: 'user@example.com' })
   @IsEmail()
-  email: string;
+  email: string = '';
 
-  @ApiProperty({ example: 'Budi Santoso' })
+  @ApiProperty({ example: 'John Doe' })
   @IsString()
   @MinLength(2)
-  @MaxLength(100)
-  fullName: string;
+  fullName: string = '';
 
-  @ApiProperty({ example: 'Password123!' })
+  @ApiProperty({ example: 'password123' })
   @IsString()
   @MinLength(8)
-  @MaxLength(50)
-  @Matches(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]/, {
-    message: 'Password harus mengandung huruf besar, huruf kecil, angka, dan karakter spesial',
-  })
-  password: string;
+  password: string = '';
 
-  @ApiPropertyOptional({ example: '081234567890' })
+  @ApiProperty({ example: '08123456789', required: false })
   @IsOptional()
-  @IsString()
-  @Matches(/^(\+62|62|0)8[1-9][0-9]{7,9}$/, {
-    message: 'Format nomor HP Indonesia tidak valid',
-  })
-  phone?: string;
+  @IsPhoneNumber('ID')
+  phone?: string = '';
 
-  @ApiProperty({ example: 'tokoku' })
+  @ApiProperty({ example: 'my-store', description: 'Unique tenant slug' })
   @IsString()
   @MinLength(3)
-  @MaxLength(50)
-  @Matches(/^[a-z0-9-]+$/, {
-    message: 'Slug tenant hanya boleh huruf kecil, angka, dan strip',
-  })
-  tenantSlug: string;
+  tenantSlug: string = '';
+
+  @ApiProperty({ example: 'Toko Saya', required: false })
+  @IsOptional()
+  @IsString()
+  tenantName?: string = '';
+
+  @ApiProperty({ example: 'Cabang Utama', required: false })
+  @IsOptional()
+  @IsString()
+  outletName?: string = '';
 }

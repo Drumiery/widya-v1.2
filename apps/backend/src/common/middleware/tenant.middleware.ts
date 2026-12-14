@@ -14,7 +14,7 @@ export class TenantMiddleware implements NestMiddleware {
 
   constructor(private configService: ConfigService) {}
 
-  async use(req: TenantRequest, res: Response, next: NextFunction) {
+  async use(req: TenantRequest, _res: Response, next: NextFunction) {
     try {
       // Extract tenant from header or subdomain
       const tenantId = req.headers['x-tenant-id'] as string;
