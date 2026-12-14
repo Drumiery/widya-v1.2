@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.2.1] - 2024-12-14
+
+### Fixed
+- **Docker Build**: Fixed Dockerfile.dev with SWC compilation, copy node_modules strategy, Prisma 5.x generate
+- **TypeScript Errors**: Fixed missing imports (Req, Param, Min), Prisma enum usage (StockMovementType, TransactionStatus), Decimal arithmetic with Number()
+- **Tenant Middleware**: Rewrote as functional inline middleware in AppModule, removed global class registration causing `app.use() requires middleware function` error
+- **Pagination**: Added default page/limit params in products, customers, outlets, stock services to prevent Prisma validation errors
+- **Import Paths**: Fixed relative imports (prisma-helpers, PrismaService) with correct ../../ paths
+- **Dependencies**: Added compression, cookie-parser, joi, @nestjs/throttler, @types packages
+- **Main.ts**: Removed global TenantMiddleware class registration, fixed CORS, Swagger configuration
+- **Reports Controller**: Added Param import for export endpoint
+- **Stock Service**: Fixed StockMovement required fields (previousQty, newQty, userId), manual pagination
+- **Transactions Service**: Fixed enum types, Decimal arithmetic, reduce accumulators
+- **Frontend**: POS page, middleware, authStore updates
+
+### Changed
+- **Docker Compose**: Custom ports (PostgreSQL: 5433, Redis: 6380, Backend: 3002) to avoid conflicts
+- **Build Process**: SWC compilation with decoratorMetadata for faster builds, copy node_modules to dist
+- **Rate Limiting**: Enabled @nestjs/throttler globally (100 req/15min default)
+- **Health Checks**: Added PostgreSQL (pg_isready) and Redis (redis-cli ping) healthchecks
+- **Volumes**: Named volumes for PostgreSQL and Redis data persistence
+
+---
+
 ## [1.2.0] - 2024-12-12
 
 ### Added

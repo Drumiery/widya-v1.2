@@ -158,10 +158,10 @@ npm run start:dev
 ### Access Points
 | Service | URL |
 |---------|-----|
-| **API** | http://localhost:3001 |
-| **Swagger Docs** | http://localhost:3001/api/docs |
-| **PostgreSQL** | localhost:5432 |
-| **Redis** | localhost:6379 |
+| **API** | http://localhost:3002 |
+| **Swagger Docs** | http://localhost:3002/api/docs |
+| **PostgreSQL** | localhost:5433 |
+| **Redis** | localhost:6380 |
 
 ### Demo Credentials
 | Role | Email | Password |
@@ -174,38 +174,38 @@ npm run start:dev
 
 ## 📚 API Documentation
 
-Swagger UI available at: `http://localhost:3001/api/docs`
+Swagger UI available at: `http://localhost:3002/api/docs`
 
 ### Key Endpoints
 ```
-POST   /api/v1/auth/login
-POST   /api/v1/auth/refresh
-GET    /api/v1/auth/me
+POST   /api/auth/login
+POST   /api/auth/refresh
+GET    /api/auth/me
 
-GET    /api/v1/tenants
-POST   /api/v1/tenants
+GET    /api/tenants
+POST   /api/tenants
 
-GET    /api/v1/outlets
-POST   /api/v1/outlets
+GET    /api/outlets
+POST   /api/outlets
 
-GET    /api/v1/products
-POST   /api/v1/products
-GET    /api/v1/products/:id
+GET    /api/products
+POST   /api/products
+GET    /api/products/:id
 
-GET    /api/v1/stock
-GET    /api/v1/stock/low
-POST   /api/v1/stock/adjust
+GET    /api/stock
+GET    /api/stock/low
+POST   /api/stock/adjust
 
-POST   /api/v1/transactions
-GET    /api/v1/transactions
+POST   /api/transactions
+GET    /api/transactions
 
-GET    /api/v1/customers
-POST   /api/v1/customers
+GET    /api/customers
+POST   /api/customers
 
-GET    /api/v1/reports/daily
-GET    /api/v1/reports/sales
-GET    /api/v1/reports/stock
-GET    /api/v1/reports/tax
+GET    /api/reports/daily
+GET    /api/reports/sales
+GET    /api/reports/stock
+GET    /api/reports/tax
 ```
 
 ---
@@ -215,10 +215,10 @@ GET    /api/v1/reports/tax
 ### Environment Variables (`.env`)
 ```env
 # Database
-DATABASE_URL="postgresql://postgres:postgres@localhost:5432/widya?schema=public"
+DATABASE_URL="postgresql://postgres:postgres123@localhost:5433/widya?schema=public"
 
 # Redis
-REDIS_URL="redis://localhost:6379"
+REDIS_URL="redis://localhost:6380"
 
 # JWT (generate with: openssl rand -base64 32)
 JWT_SECRET="your-super-secret-jwt-key-min-32-chars"
@@ -240,7 +240,17 @@ RATE_LIMIT_MAX_REQUESTS=100
 
 ### Development
 ```bash
+# Start all services
 docker-compose up -d
+
+# View logs
+docker-compose logs -f backend
+
+# Stop
+docker-compose down
+
+# Rebuild backend
+docker-compose build --no-cache backend
 ```
 
 ### Production
