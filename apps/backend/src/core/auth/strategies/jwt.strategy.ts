@@ -36,7 +36,12 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       throw new UnauthorizedException('User tidak ditemukan');
     }
 
-    const membership = user.memberships[0];
+    // Use default membership (isDefault=true) or first one as fallback
+    const membership = user.memberships.find((m) => m.isDefault) || user.memberships[0];
+
+    if (!membership) {
+      throw new UnauthorizedException('User tidak memiliki membership di tenant ini');
+    }
 
     return {
       sub: user.id,
