@@ -38,7 +38,10 @@ import { TenantMiddleware } from './common/middleware/tenant.middleware';
         throttlers: [
           {
             ttl: config.get<number>('RATE_LIMIT_WINDOW_MS') || 60000,
-            limit: config.get<number>('RATE_LIMIT_MAX_REQUESTS') || 1000,
+            // Higher limit for development to avoid lockouts
+            limit: process.env.NODE_ENV === 'development'
+              ? 10000
+              : config.get<number>('RATE_LIMIT_MAX_REQUESTS') || 100,
           },
         ],
         // Disable throttling in development

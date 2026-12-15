@@ -247,6 +247,8 @@ export class TransactionsService {
       this.prisma.transaction.count({ where }),
     ]);
 
+    const data = result[0];
+    const total = result[1];
     return paginate(data, total, { page, limit, sort, order, search: '' });
   }
 
@@ -325,7 +327,7 @@ export class TransactionsService {
         const itemPrice = toNum(originalItem.price);
         const itemDiscount = toNum(originalItem.discount || 0);
         const itemTotal = toNum(originalItem.total || 1);
-        const itemRefundTotal = itemPrice * item.quantity * (1 - itemDiscount / itemTotal);
+        const itemRefundTotal = itemPrice * toNum(item.quantity) * (1 - itemDiscount / itemTotal);
         refundTotal += itemRefundTotal;
 
         // Restore stock
@@ -341,7 +343,7 @@ export class TransactionsService {
 
         // Create stock movement - use explicit Number() cast on the field
         const stockQty = Number(stockRecord?.quantity ?? 0);
-        const prevQty = stockQty - item.quantity;
+        const prevQty = stockQty - toNum(item.quantity);
         await tx.stockMovement.create({
           data: {
             tenantId,
@@ -457,7 +459,7 @@ export class TransactionsService {
 
           // Use Number() directly on the field
           const stockQty = Number(stockRecord?.quantity ?? 0);
-          const prevQty = stockQty - item.quantity;
+          const prevQty = stockQty - toNum(item.quantity);
           await tx.stockMovement.create({
             data: {
               tenantId,
@@ -508,7 +510,7 @@ export class TransactionsService {
         _sum: { total: true, subtotal: true, taxAmount: true, discountAmount: true },
         _count: true,
       }),
-    });
+    ]);
     const transactions = result[0];
     const stats = result[1];
 
@@ -680,3 +682,4 @@ export class TransactionsService {
       })),
     };
   }
+}

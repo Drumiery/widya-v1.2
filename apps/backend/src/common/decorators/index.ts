@@ -4,6 +4,23 @@ import { Request } from 'express';
 // Extend Request type to include custom properties (tenant, outlet, membership)
 declare global {
   namespace Express {
+    interface User {
+      sub: string;
+      email: string;
+      userId: string;
+      tenantId: string;
+      isSuperAdmin?: boolean;
+      membership?: {
+        userId: string;
+        tenantId: string;
+        outletId?: string;
+        role?: {
+          name: string;
+          permissions: string[];
+        };
+      };
+    }
+
     interface Request {
       tenant?: {
         id: string;
@@ -62,7 +79,9 @@ export const CurrentUser = createParamDecorator(
 export const CurrentTenant = createParamDecorator(
   (data: string | undefined, ctx: ExecutionContext) => {
     const request = ctx.switchToHttp().getRequest<Request>();
-    const tenant = request.tenant;
+    // Priority: explicit tenant header > membership from JWT user > membership from middleware
+    const membership = request.user?.membership || request.membership;
+    const tenant = request.tenant || (membership ? { id: membership.tenantId } : undefined);
     return data ? tenant?.[data] : tenant;
   },
 );

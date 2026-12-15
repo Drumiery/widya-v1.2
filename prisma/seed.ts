@@ -1,4 +1,4 @@
-import { PrismaClient, PlanType, TenantStatus, UserRole, ProductType, StockMovementType, TransactionStatus, TransactionType, PaymentMethod, CashSessionStatus, CustomerTier, DebtStatus, DiscountType, Gender, PrinterType } from '@prisma/client';
+import { PrismaClient, PlanType, TenantStatus, ProductType, StockMovementType, TransactionStatus, TransactionType, PaymentMethod, CashSessionStatus, CustomerTier, DebtStatus, DiscountType, Gender, PrinterType } from '@prisma/client';
 import * as argon2 from 'argon2';
 
 const prisma = new PrismaClient();
@@ -230,11 +230,15 @@ async function main() {
 
   const createdCategories = [];
   for (const cat of categories) {
-    const created = await prisma.category.upsert({
-      where: { tenantId_outletId_code: { tenantId: demoTenant.id, outletId: null, code: cat.code } },
-      update: {},
-      create: { ...cat, tenantId: demoTenant.id },
+    // Use findFirst + create to avoid unique constraint type issues
+    let created = await prisma.category.findFirst({
+      where: { tenantId: demoTenant.id, code: cat.code },
     });
+    if (!created) {
+      created = await prisma.category.create({
+        data: { ...cat, tenantId: demoTenant.id },
+      });
+    }
     createdCategories.push(created);
   }
   console.log('✅ Categories created');
@@ -443,19 +447,22 @@ async function main() {
     { name: 'Bapak Joko', phone: '081234567804', address: 'Jl. Kenanga No. 4', creditLimit: 2000000, tier: CustomerTier.PLATINUM },
   ];
 
+  let customerCount = 0;
   for (const c of customers) {
+    customerCount++;
+    const code = `CUST-${String(customerCount).padStart(4, '0')}`;
     await prisma.customer.upsert({
       where: { tenantId_phone: { tenantId: demoTenant.id, phone: c.phone } },
       update: {},
       create: {
-        tenantId: demoTenant.id,
-        outletId: mainOutlet.id,
+        code,
         name: c.name,
         phone: c.phone,
         email: c.email,
         address: c.address,
         creditLimit: c.creditLimit,
         tier: c.tier,
+        tenant: { connect: { id: demoTenant.id } },
       },
     });
   }

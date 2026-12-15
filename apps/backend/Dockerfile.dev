@@ -35,5 +35,5 @@ RUN mkdir -p apps/backend/dist/prisma && cp -r prisma/* apps/backend/dist/prisma
 
 EXPOSE 3001
 
-# Run migrations and start
-CMD ["sh", "-c", "npx prisma migrate deploy --schema ./prisma/schema.prisma && node apps/backend/dist/main.js"]
+# Run with ts-node for development (hot reload via volume mount)
+CMD ["sh", "-c", "npx prisma migrate deploy --schema ./prisma/schema.prisma && npx ts-node -r tsconfig-paths/register apps/backend/src/main.ts"]

@@ -11,7 +11,7 @@ npx swc src -d dist --config-file .swcrc --copy-files
 
 # Copy prisma schema to dist/prisma
 mkdir -p dist/prisma
-cp -r prisma/* dist/prisma/
+cp -r ../../prisma/* dist/prisma/
 
 # Copy package.json for runtime dependencies
 cp package.json dist/
