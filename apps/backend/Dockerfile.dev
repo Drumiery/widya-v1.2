@@ -1,6 +1,6 @@
 FROM node:20-alpine
 
-WORKDIR /app
+WORKDIR /app/apps/backend
 
 # Install dependencies for native modules
 RUN apk add --no-cache \
@@ -11,29 +11,23 @@ RUN apk add --no-cache \
     postgresql-client
 
 # Copy package files from root
-COPY package*.json ./
-COPY apps/backend/package*.json ./apps/backend/
-COPY packages/*/package*.json ./packages/
+COPY package*.json /app/
+COPY apps/backend/package*.json ./
+COPY packages/*/package*.json /app/packages/
 
 # Install dependencies
-RUN npm ci
+RUN cd /app && npm ci
 
 # Copy prisma schema
-COPY prisma ./prisma/
+COPY prisma /app/prisma/
 
 # Generate Prisma client
-RUN npx prisma generate --schema ./prisma/schema.prisma
+RUN npx prisma generate --schema /app/prisma/schema.prisma
 
-# Copy source code
-COPY . .
-
-# Build with SWC (no type checking) - for fast dev builds
-RUN npx swc apps/backend/src -d apps/backend/dist --config-file apps/backend/.swcrc --copy-files
-
-# Copy prisma schema to dist
-RUN mkdir -p apps/backend/dist/prisma && cp -r prisma/* apps/backend/dist/prisma/
+# Copy source code (needed for ts-node)
+COPY . /app/
 
 EXPOSE 3001
 
 # Run with ts-node for development (hot reload via volume mount)
-CMD ["sh", "-c", "npx prisma migrate deploy --schema ./prisma/schema.prisma && npx ts-node -r tsconfig-paths/register apps/backend/src/main.ts"]
+CMD ["sh", "-c", "npx prisma migrate deploy --schema /app/prisma/schema.prisma && npx ts-node -r tsconfig-paths/register src/main.ts"]

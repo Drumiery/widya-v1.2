@@ -21,6 +21,7 @@ import { UpdateCategoryDto } from './dto/update-category.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles, RequireTenant, CurrentTenant, CurrentUser } from '../../common/decorators';
+import { PaginationParams, getPaginationParams } from '../../common/utils/pagination';
 
 @ApiTags('Products')
 @ApiBearerAuth()
@@ -39,7 +40,8 @@ export class ProductsController {
   @ApiQuery({ name: 'limit', required: false, type: Number })
   @ApiQuery({ name: 'search', required: false, type: String })
   async getCategories(@CurrentTenant() tenant: any, @Query() params: any) {
-    return this.productsService.findAllCategories(tenant.id, params);
+    const paginationParams = getPaginationParams(params);
+    return this.productsService.findAllCategories(tenant.id, paginationParams);
   }
 
   @Post('categories')
@@ -78,7 +80,8 @@ export class ProductsController {
   @ApiQuery({ name: 'search', required: false, type: String })
   @ApiQuery({ name: 'categoryId', required: false, type: String })
   async findProducts(@CurrentTenant() tenant: any, @Query() params: any) {
-    return this.productsService.findAllProducts(tenant.id, params);
+    const paginationParams = getPaginationParams(params);
+    return this.productsService.findAllProducts(tenant.id, paginationParams);
   }
 
   @Get(':id')

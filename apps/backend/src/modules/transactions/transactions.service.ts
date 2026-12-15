@@ -95,6 +95,11 @@ export class TransactionsService {
     const paidAmount = payments.reduce((sum: number, p: any) => sum + toNum(p.amount), 0);
     const changeAmount = Math.max(0, paidAmount - total);
 
+    // Generate receipt number
+    const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    const randomSuffix = Math.random().toString(36).substring(2, 6).toUpperCase();
+    const receiptNumber = `TRX-${dateStr}-${randomSuffix}`;
+
     // Create transaction with items and payments
     return this.prisma.$transaction(async (tx) => {
       // Create transaction first using unchecked create to avoid relation type issues
@@ -106,6 +111,7 @@ export class TransactionsService {
           customerId,
           type: 'SALE' as TransactionType,
           status: 'COMPLETED' as TransactionStatus,
+          receiptNumber,
           subtotal,
           discountAmount,
           discountReason,
