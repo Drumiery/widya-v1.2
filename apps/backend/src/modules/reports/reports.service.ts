@@ -14,12 +14,12 @@ export class ReportsService {
     const end = new Date(date);
     end.setHours(23, 59, 59, 999);
 
-    const where = { tenantId, outletId, createdAt: { gte: start, lte: end }, status: 'COMPLETED' };
+    const where = { tenantId, outletId, createdAt: { gte: start, lte: end }, status: 'COMPLETED' as const };
 
     const [transactions, stats] = await Promise.all([
       this.prisma.transaction.findMany({
         where,
-        include: { payments: true, items: { include: { variant: { include: { product: true } } } } },
+        include: { payments: true, items: { include: { variant: { include: { product: true } } } }, customer: true },
       }),
       this.prisma.transaction.aggregate({
         where,
@@ -45,10 +45,10 @@ export class ReportsService {
       date: start,
       summary: {
         totalTransactions: stats._count,
-        totalSales: stats._sum.total || 0,
-        totalSubtotal: stats._sum.subtotal || 0,
-        totalDiscount: stats._sum.discountAmount || 0,
-        totalTax: stats._sum.taxAmount || 0,
+        totalSales: stats._sum.total ? Number(stats._sum.total) : 0,
+        totalSubtotal: stats._sum.subtotal ? Number(stats._sum.subtotal) : 0,
+        totalDiscount: stats._sum.discountAmount ? Number(stats._sum.discountAmount) : 0,
+        totalTax: stats._sum.taxAmount ? Number(stats._sum.taxAmount) : 0,
       },
       paymentBreakdown,
       topProducts: Object.entries(topProducts)
@@ -68,7 +68,7 @@ export class ReportsService {
   // ==================== SALES REPORT (PERIOD) ====================
 
   async getSalesReport(tenantId: string, params: any, outletId?: string) {
-    const { startDate, endDate } = parseDateRange(params);
+    const { start, end } = parseDateRange(params);
 
     const where: any = { tenantId, createdAt: { gte: start, lte: end }, status: 'COMPLETED' };
     if (outletId) where.outletId = outletId;
@@ -104,11 +104,11 @@ export class ReportsService {
       period: { start, end },
       summary: {
         totalTransactions: stats._count,
-        totalSales: stats._sum.total || 0,
-        totalSubtotal: stats._sum.subtotal || 0,
-        totalDiscount: stats._sum.discountAmount || 0,
-        totalTax: stats._sum.taxAmount || 0,
-        avgTransaction: stats._count ? Number(stats._sum.total) / stats._count : 0,
+        totalSales: stats._sum.total ? Number(stats._sum.total) : 0,
+        totalSubtotal: stats._sum.subtotal ? Number(stats._sum.subtotal) : 0,
+        totalDiscount: stats._sum.discountAmount ? Number(stats._sum.discountAmount) : 0,
+        totalTax: stats._sum.taxAmount ? Number(stats._sum.taxAmount) : 0,
+        avgTransaction: stats._count && stats._sum.total ? Number(stats._sum.total) / stats._count : 0,
       },
       dailySales: Object.values(dailySales).sort((a, b) => a.date.localeCompare(b.date)),
       paymentBreakdown,
@@ -163,7 +163,7 @@ export class ReportsService {
     return {
       summary: {
         totalProducts: totalValue.length,
-        totalQuantity: totalStock._sum.quantity || 0,
+        totalQuantity: totalStock._sum.quantity ? Number(totalStock._sum.quantity) : 0,
         lowStockCount: lowStock,
         outOfStockCount: outOfStock,
         totalStockValue,
@@ -177,14 +177,14 @@ export class ReportsService {
   // ==================== CUSTOMER REPORT ====================
 
   async getCustomerReport(tenantId: string, params: any) {
-    const { startDate, endDate } = parseDateRange(params);
+    const { start, end } = parseDateRange(params);
 
-    const where = { tenantId, createdAt: { gte: startDate, lte: endDate } };
+    const where = { tenantId, createdAt: { gte: start, lte: end } };
 
     const [customers, stats, topCustomers] = await Promise.all([
       this.prisma.customer.count({ where: { tenantId } }),
       this.prisma.transaction.aggregate({
-        where: { tenantId, createdAt: { gte: startDate, lte: endDate }, status: 'COMPLETED' },
+        where: { tenantId, createdAt: { gte: start, lte: end }, status: 'COMPLETED' },
         _sum: { total: true },
         _count: true,
       }),
@@ -197,7 +197,7 @@ export class ReportsService {
     ]);
 
     const newCustomers = await this.prisma.customer.count({
-      where: { tenantId, createdAt: { gte: startDate, lte: endDate } },
+      where: { tenantId, createdAt: { gte: start, lte: end } },
     });
 
     const tierDistribution = await this.prisma.customer.groupBy({
@@ -207,11 +207,11 @@ export class ReportsService {
     });
 
     return {
-      period: { start: startDate, end: endDate },
+      period: { start, end },
       summary: {
         totalCustomers: customers,
         newCustomers,
-        totalRevenue: stats._sum.total || 0,
+        totalRevenue: stats._sum.total ? Number(stats._sum.total) : 0,
         totalTransactions: stats._count,
       },
       tierDistribution: tierDistribution.map((t) => ({ tier: t.tier, count: t._count })),
@@ -230,9 +230,9 @@ export class ReportsService {
   // ==================== TAX REPORT (PPN) ====================
 
   async getTaxReport(tenantId: string, params: any, outletId?: string) {
-    const { startDate, endDate } = parseDateRange(params);
+    const { start, end } = parseDateRange(params);
 
-    const where: any = { tenantId, status: 'COMPLETED', taxEnabled: true, createdAt: { gte: startDate, lte: endDate } };
+    const where: any = { tenantId, status: 'COMPLETED', taxEnabled: true, createdAt: { gte: start, lte: end } };
     if (outletId) where.outletId = outletId;
 
     const transactions = await this.prisma.transaction.findMany({
@@ -253,7 +253,7 @@ export class ReportsService {
     }, {} as Record<string, any>);
 
     return {
-      period: { start: startDate, end: endDate },
+      period: { start, end },
       summary: {
         totalTransactions: transactions.length,
         totalPPNIn: ppnIn,
@@ -277,26 +277,26 @@ export class ReportsService {
   // ==================== CASH SESSION REPORT ====================
 
   async getCashSessionReport(tenantId: string, outletId: string, params: any) {
-    const { startDate, endDate } = parseDateRange(params);
+    const { start, end } = parseDateRange(params);
 
     const sessions = await this.prisma.cashSession.findMany({
       where: {
         tenantId,
         outletId,
-        openedAt: { gte: startDate, lte: endDate },
+        openedAt: { gte: start, lte: end },
       },
       include: { user: { select: { fullName: true } } },
       orderBy: { openedAt: 'desc' },
     });
 
     return {
-      period: { start: startDate, end: endDate },
+      period: { start, end },
       sessions: sessions.map((s) => ({
         id: s.id,
         user: s.user.fullName,
         openingAmount: s.openingAmount,
-        expectedAmount: s.expectedAmount,
-        actualAmount: s.actualAmount,
+        expectedAmount: s.expectedCash,
+        actualAmount: s.actualCash,
         discrepancy: s.discrepancy,
         status: s.status,
         openedAt: s.openedAt,
@@ -305,8 +305,8 @@ export class ReportsService {
       summary: {
         totalSessions: sessions.length,
         totalOpening: sessions.reduce((sum, s) => sum + Number(s.openingAmount), 0),
-        totalExpected: sessions.reduce((sum, s) => sum + Number(s.expectedAmount), 0),
-        totalActual: sessions.reduce((sum, s) => sum + Number(s.actualAmount || 0), 0),
+        totalExpected: sessions.reduce((sum, s) => sum + Number(s.expectedCash), 0),
+        totalActual: sessions.reduce((sum, s) => sum + Number(s.actualCash || 0), 0),
         totalDiscrepancy: sessions.reduce((sum, s) => sum + Number(s.discrepancy || 0), 0),
       },
     };
@@ -314,7 +314,7 @@ export class ReportsService {
 
   // ==================== EXPORT ====================
 
-  async exportReport(tenantId: string, type: string, params: any, outletId?: string) {
+  async exportReport(type: string, params: any, tenantId: string, outletId?: string) {
     let data: any;
 
     switch (type) {

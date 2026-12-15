@@ -84,13 +84,13 @@ export class CustomersService {
       include: { outlet: true, debts: { orderBy: { createdAt: 'desc' } } },
     });
 
-    if (!customer) throw new Error('Pelanggan tidak ditemukan');
+    if (!customer) throw new NotFoundException('Pelanggan tidak ditemukan');
     return customer;
   }
 
   async updateCustomer(tenantId: string, id: string, dto: any) {
     const customer = await this.prisma.customer.findFirst({ where: { id, tenantId } });
-    if (!customer) throw new Error('Pelanggan tidak ditemukan');
+    if (!customer) throw new NotFoundException('Pelanggan tidak ditemukan');
 
     if (dto.phone && dto.phone !== customer.phone) {
       const existing = await this.prisma.customer.findFirst({
@@ -114,7 +114,7 @@ export class CustomersService {
 
   async deleteCustomer(tenantId: string, id: string) {
     const customer = await this.prisma.customer.findFirst({ where: { id, tenantId } });
-    if (!customer) throw new Error('Pelanggan tidak ditemukan');
+    if (!customer) throw new NotFoundException('Pelanggan tidak ditemukan');
 
     // Check for active debts
     const activeDebts = await this.prisma.customerDebt.count({
@@ -122,7 +122,7 @@ export class CustomersService {
     });
 
     if (activeDebts > 0) {
-      throw new Error('Pelanggan masih memiliki hutang aktif');
+      throw new BadRequestException('Pelanggan masih memiliki hutang aktif');
     }
 
     await this.prisma.customer.delete({ where: { id, tenantId } });
@@ -134,33 +134,31 @@ export class CustomersService {
   async getDebts(tenantId: string, customerId: string) {
     return this.prisma.customerDebt.findMany({
       where: { tenantId, customerId },
-      include: { payments: { include: { user: { select: { fullName: true } } } } },
+      include: { payments: true },
       orderBy: { createdAt: 'desc' },
     });
   }
 
-  async payDebt(tenantId: string, customerId: string, dto: any, userId: string) {
-    const { debtId, amount, method, reference, notes } = dto;
-
+  async payDebt(tenantId: string, customerId: string, debtId: string, dto: PayDebtDto, userId: string) {
     const debt = await this.prisma.customerDebt.findFirst({
-      where: { id: dto.debtId, tenantId, customerId },
+      where: { id: debtId, tenantId, customerId },
     });
 
-    if (!debt) throw new Error('Hutang tidak ditemukan');
-    if (debt.status === 'PAID') throw new Error('Hutang sudah lunas');
-    if (dto.amount > Number(debt.remaining)) throw new Error('Jumlah pembayaran melebihi sisa hutang');
+    if (!debt) throw new NotFoundException('Hutang tidak ditemukan');
+    if (debt.status === 'PAID') throw new BadRequestException('Hutang sudah lunas');
+    if (dto.amount > Number(debt.remaining)) throw new BadRequestException('Jumlah pembayaran melebihi sisa hutang');
 
     const newRemaining = Number(debt.remaining) - dto.amount;
     const newStatus = newRemaining <= 0 ? 'PAID' : newRemaining < Number(debt.amount) ? 'PARTIAL' : 'UNPAID';
 
     const [updatedDebt, payment] = await this.prisma.$transaction([
       this.prisma.customerDebt.update({
-        where: { id: dto.debtId },
+        where: { id: debtId },
         data: { remaining: newRemaining, status: newStatus, paidAt: newStatus === 'PAID' ? new Date() : null },
       }),
       this.prisma.debtPayment.create({
         data: {
-          debtId: dto.debtId,
+          debtId,
           amount: dto.amount,
           method: dto.method,
           reference: dto.reference,
@@ -213,15 +211,15 @@ export class CustomersService {
       where: { id: customerId, tenantId },
       data: {
         points: { increment: points },
-        totalSpent: { increment: 0 }, // Don't double count
+        totalSpent: { increment: 0 },
       },
     });
   }
 
   async redeemPoints(tenantId: string, customerId: string, points: number) {
     const customer = await this.prisma.customer.findFirst({ where: { id: customerId, tenantId } });
-    if (!customer) throw new Error('Pelanggan tidak ditemukan');
-    if (customer.points < points) throw new Error('Poin tidak mencukupi');
+    if (!customer) throw new NotFoundException('Pelanggan tidak ditemukan');
+    if (customer.points < points) throw new BadRequestException('Poin tidak mencukupi');
 
     return this.prisma.customer.update({
       where: { id: customerId, tenantId },
@@ -231,7 +229,7 @@ export class CustomersService {
 
   async getCustomerTier(tenantId: string, customerId: string) {
     const customer = await this.prisma.customer.findFirst({ where: { id: customerId, tenantId } });
-    if (!customer) throw new Error('Pelanggan tidak ditemukan');
+    if (!customer) throw new NotFoundException('Pelanggan tidak ditemukan');
 
     const tiers = {
       REGULAR: { minSpent: 0, discount: 0 },

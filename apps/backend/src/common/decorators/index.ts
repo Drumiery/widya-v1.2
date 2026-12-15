@@ -1,7 +1,7 @@
 import { createParamDecorator, ExecutionContext } from '@nestjs/common';
 import { Request } from 'express';
 
-// Extend Request type to include custom properties
+// Extend Request type to include custom properties (tenant, outlet, membership)
 declare global {
   namespace Express {
     interface Request {
@@ -29,19 +29,32 @@ declare global {
         };
         [key: string]: any;
       };
-      authUser?: {
-        sub: string;
-        email: string;
-        [key: string]: any;
-      };
     }
   }
 }
 
+// Define the user type that our JWT strategy returns
+export interface JwtUserPayload {
+  sub: string;
+  email: string;
+  userId: string;
+  tenantId: string;
+  isSuperAdmin?: boolean;
+  membership?: {
+    userId: string;
+    tenantId: string;
+    outletId?: string;
+    role?: {
+      name: string;
+      permissions: string[];
+    };
+  };
+}
+
 export const CurrentUser = createParamDecorator(
-  (data: string | undefined, ctx: ExecutionContext) => {
+  (data: keyof JwtUserPayload | undefined, ctx: ExecutionContext) => {
     const request = ctx.switchToHttp().getRequest<Request>();
-    const user = request.authUser;
+    const user = request.user as JwtUserPayload | undefined;
     return data ? user?.[data] : user;
   },
 );

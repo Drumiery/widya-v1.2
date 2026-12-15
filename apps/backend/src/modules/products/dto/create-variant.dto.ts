@@ -49,6 +49,18 @@ export class CreateVariantDto {
   @Min(0)
   weight?: number;
 
+  @ApiPropertyOptional({ example: 5 })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  minStock?: number;
+
+  @ApiPropertyOptional({ example: 100 })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  maxStock?: number;
+
   @ApiPropertyOptional({ example: { length: 20, width: 15, height: 10 } })
   @IsOptional()
   dimensions?: Record<string, any>;
@@ -60,4 +72,9 @@ export class CreateVariantDto {
   @ApiPropertyOptional({ example: 'uuid-product' })
   @IsUUID()
   productId: string;
+
+  @ApiPropertyOptional({ example: 'uuid-tenant' })
+  @IsOptional()
+  @IsUUID()
+  tenantId?: string;
 }

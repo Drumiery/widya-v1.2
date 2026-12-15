@@ -9,7 +9,13 @@ import { PaginationParams, paginate, buildPrismaOrderBy } from '../../common/uti
 
 import { CreateTransactionDto } from './dto/create-transaction.dto';
 import { RefundTransactionDto } from './dto/refund-transaction.dto';
-import { PaymentMethod, TransactionStatus, StockMovementType } from '@prisma/client';
+import { Prisma, PaymentMethod, TransactionStatus, StockMovementType, TransactionType } from '@prisma/client';
+
+// Helper to safely convert Prisma Decimal to number
+const toNum = (value: any): number => {
+  if (value === null || value === undefined) return 0;
+  return Number(value);
+};
 
 @Injectable()
 export class TransactionsService {
@@ -17,11 +23,11 @@ export class TransactionsService {
 
   // ==================== TRANSACTION CREATION (POS) ====================
 
-  async createTransaction(tenantId: string, outletId: string, userId: string, dto: any) {
+  async createTransaction(tenantId: string, outletId: string, userId: string, dto: CreateTransactionDto) {
     const { items, payments, customerId, discountAmount = 0, discountReason, notes } = dto;
 
-    if (!items || items.length === 0) throw new Error('Item transaksi tidak boleh kosong');
-    if (!payments || payments.length === 0) throw new Error('Pembayaran tidak boleh kosong');
+    if (!items || items.length === 0) throw new BadRequestException('Item transaksi tidak boleh kosong');
+    if (!payments || payments.length === 0) throw new BadRequestException('Pembayaran tidak boleh kosong');
 
     // Get outlet settings for tax
     const outletSetting = await this.prisma.outletSetting.findUnique({
@@ -29,28 +35,28 @@ export class TransactionsService {
     });
 
     const taxEnabled = outletSetting?.taxEnabled || false;
-    const taxRate = Number(outletSetting?.taxRate || 11);
+    const taxRate = toNum(outletSetting?.taxRate || 11);
     const taxInclusive = outletSetting?.taxInclusive || false;
 
     // Validate items and calculate totals
     let subtotal = 0;
     const transactionItems: any[] = [];
 
-    for (const item of dto.items) {
+    for (const item of items) {
       const variant = await this.prisma.variant.findFirst({
         where: { id: item.variantId, tenantId },
         include: { product: true },
       });
-      if (!variant) throw new Error(`Varian ${item.variantId} tidak ditemukan`);
+      if (!variant) throw new BadRequestException(`Varian ${item.variantId} tidak ditemukan`);
 
       const stock = await this.prisma.stock.findFirst({
         where: { tenantId, variantId: item.variantId, outletId },
       });
-      if (!stock || Number(stock.quantity) < item.quantity) {
-        throw new Error(`Stock tidak mencukupi untuk ${variant.product.name} ${variant.name}`);
+      if (!stock || toNum(stock.quantity) < item.quantity) {
+        throw new BadRequestException(`Stock tidak mencukupi untuk ${variant.product.name} ${variant.name}`);
       }
 
-      const price = item.price ?? Number(variant.price);
+      const price = item.price ?? toNum(variant.price);
       const discount = item.discount ?? 0;
       const itemSubtotal = price * item.quantity;
       const itemDiscount = discount;
@@ -86,20 +92,20 @@ export class TransactionsService {
     const total = subtotal - discountAmount + taxAmount;
 
     // Calculate paid amount
-    const paidAmount = payments.reduce((sum: number, p: any) => sum + Number(p.amount), 0);
+    const paidAmount = payments.reduce((sum: number, p: any) => sum + toNum(p.amount), 0);
     const changeAmount = Math.max(0, paidAmount - total);
 
     // Create transaction with items and payments
     return this.prisma.$transaction(async (tx) => {
-      // Create transaction using unchecked create to avoid type issues
+      // Create transaction first using unchecked create to avoid relation type issues
       const transaction = await tx.transaction.create({
         data: {
           tenantId,
           outletId,
           userId,
           customerId,
-          type: 'SALE',
-          status: 'COMPLETED',
+          type: 'SALE' as TransactionType,
+          status: 'COMPLETED' as TransactionStatus,
           subtotal,
           discountAmount,
           discountReason,
@@ -110,46 +116,59 @@ export class TransactionsService {
           paidAmount,
           changeAmount,
           notes,
-          items: {
-            create: transactionItems.map((item: any) => ({
-              tenantId,
-              variantId: item.variantId,
-              productId: item.productId,
-              productName: item.productName,
-              variantName: item.variantName,
-              sku: item.sku,
-              unit: item.unit,
-              quantity: item.quantity,
-              price: item.price,
-              originalPrice: item.price,
-              discount: item.discount,
-              total: item.total,
-            })),
-          },
-          payments: {
-            create: payments.map((p: any) => ({
-              method: p.method as PaymentMethod,
-              amount: p.amount,
-              reference: p.reference,
-              notes: p.notes,
-            })),
-          },
-        },
-        include: {
-          items: true,
-          payments: true,
-        },
+        } as Prisma.TransactionUncheckedCreateInput,
       });
 
-      // Update stock
+      // Create items
+      await tx.transactionItem.createMany({
+        data: transactionItems.map((item: any) => ({
+          tenantId,
+          transactionId: transaction.id,
+          variantId: item.variantId,
+          productId: item.productId,
+          productName: item.productName,
+          variantName: item.variantName,
+          sku: item.sku,
+          unit: item.unit,
+          quantity: item.quantity,
+          price: item.price,
+          originalPrice: item.price,
+          discount: item.discount,
+          total: item.total,
+        })),
+      });
+
+      // Create payments
+      await tx.payment.createMany({
+        data: payments.map((p: any) => ({
+          tenantId,
+          userId,
+          transactionId: transaction.id,
+          method: p.method as PaymentMethod,
+          amount: p.amount,
+          reference: p.reference,
+          notes: p.notes,
+        })),
+      });
+
+      // Update stock and create stock movements
       for (const item of transactionItems) {
         const stockRecord = await tx.stock.findFirst({ where: { tenantId, variantId: item.variantId, outletId } });
-        if (stockRecord) {
-          await tx.stock.update({
-            where: { id: stockRecord.id },
-            data: { quantity: { decrement: item.quantity } },
-          });
+        if (!stockRecord) {
+          throw new BadRequestException(`Stock tidak ditemukan untuk varian ${item.variantId}`);
         }
+
+        const previousQty = toNum(stockRecord.quantity);
+        const newQty = previousQty - item.quantity;
+
+        if (newQty < 0) {
+          throw new BadRequestException(`Stock tidak mencukupi untuk varian ${item.variantId}`);
+        }
+
+        await tx.stock.update({
+          where: { id: stockRecord.id },
+          data: { quantity: newQty },
+        });
 
         // Create stock movement
         await tx.stockMovement.create({
@@ -159,8 +178,8 @@ export class TransactionsService {
             variantId: item.variantId,
             type: 'SALE' as StockMovementType,
             quantity: item.quantity,
-            previousQty: Number(stockRecord?.quantity ?? 0) + item.quantity,
-            newQty: Number(stockRecord?.quantity ?? 0),
+            previousQty,
+            newQty,
             reference: `TRX-${transaction.receiptNumber}`,
             notes: `Penjualan ${transaction.receiptNumber}`,
             userId,
@@ -168,7 +187,7 @@ export class TransactionsService {
         });
       }
 
-      // If customer has credit payment, create debt (no outletId in CustomerDebt model)
+      // If customer has credit payment, create debt
       const creditPayment = payments.find((p: any) => p.method === 'CREDIT');
       if (creditPayment && customerId) {
         await tx.customerDebt.create({
@@ -176,14 +195,18 @@ export class TransactionsService {
             tenantId,
             customerId,
             transactionId: transaction.id,
-            amount: Number(creditPayment.amount),
-            remaining: Number(creditPayment.amount),
+            amount: toNum(creditPayment.amount),
+            remaining: toNum(creditPayment.amount),
             dueDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
           },
         });
       }
 
-      return transaction;
+      // Return transaction with items and payments
+      return tx.transaction.findUnique({
+        where: { id: transaction.id },
+        include: { items: true, payments: true },
+      });
     });
   }
 
@@ -207,7 +230,7 @@ export class TransactionsService {
       ];
     }
 
-    const [data, total] = await Promise.all([
+    const result = await Promise.all([
       this.prisma.transaction.findMany({
         where,
         orderBy: buildPrismaOrderBy({ sort, order, page: 1, limit: 20, search: '' }),
@@ -299,15 +322,15 @@ export class TransactionsService {
         const originalItem = originalTransaction.items.find((i) => i.id === item.id);
         if (!originalItem) throw new BadRequestException(`Item ${item.id} tidak ditemukan`);
 
-        const itemPrice = Number(originalItem.price);
-        const itemDiscount = Number(originalItem.discount || 0);
-        const itemTotal = Number(originalItem.total || 1);
+        const itemPrice = toNum(originalItem.price);
+        const itemDiscount = toNum(originalItem.discount || 0);
+        const itemTotal = toNum(originalItem.total || 1);
         const itemRefundTotal = itemPrice * item.quantity * (1 - itemDiscount / itemTotal);
         refundTotal += itemRefundTotal;
 
         // Restore stock
-        const stockRecord = await tx.stock.findFirst({ 
-          where: { tenantId, variantId: originalItem.variantId, outletId: originalTransaction.outletId } 
+        const stockRecord = await tx.stock.findFirst({
+          where: { tenantId, variantId: originalItem.variantId, outletId: originalTransaction.outletId },
         });
         if (stockRecord) {
           await tx.stock.update({
@@ -316,7 +339,9 @@ export class TransactionsService {
           });
         }
 
-        // Create stock movement
+        // Create stock movement - use explicit Number() cast on the field
+        const stockQty = Number(stockRecord?.quantity ?? 0);
+        const prevQty = stockQty - item.quantity;
         await tx.stockMovement.create({
           data: {
             tenantId,
@@ -324,8 +349,8 @@ export class TransactionsService {
             variantId: originalItem.variantId!,
             type: 'RETURN_IN' as StockMovementType,
             quantity: item.quantity,
-            previousQty: Number(stockRecord?.quantity ?? 0) - item.quantity,
-            newQty: Number(stockRecord?.quantity ?? 0),
+            previousQty: prevQty,
+            newQty: stockQty,
             reference: `REFUND-${originalTransaction.receiptNumber}`,
             notes: `Refund ${originalTransaction.receiptNumber}`,
             userId,
@@ -340,8 +365,8 @@ export class TransactionsService {
           outletId: originalTransaction.outletId,
           userId,
           customerId: originalTransaction.customerId,
-          type: 'RETURN',
-          status: 'COMPLETED',
+          type: 'RETURN' as TransactionType,
+          status: 'COMPLETED' as TransactionStatus,
           subtotal: refundTotal,
           discountAmount: 0,
           taxAmount: 0,
@@ -351,37 +376,41 @@ export class TransactionsService {
           paidAmount: refundTotal,
           changeAmount: 0,
           notes: `Refund dari ${originalTransaction.receiptNumber}`,
-          items: {
-            create: refundItems.map((item: any) => {
-              const originalItem = originalTransaction.items.find((i) => i.id === item.id)!;
-              return {
-                tenantId,
-                variantId: originalItem.variantId!,
-                productId: originalItem.productId,
-                productName: originalItem.productName,
-                variantName: originalItem.variantName,
-                sku: originalItem.sku,
-                unit: originalItem.unit,
-                quantity: item.quantity,
-                price: originalItem.price,
-                originalPrice: originalItem.price,
-                discount: originalItem.discount,
-                total: Number(originalItem.price) * item.quantity,
-              };
-            }),
-          },
-          payments: {
-            create: [
-              {
-                tenantId,
-                userId,
-                method: dto.refundMethod as PaymentMethod,
-                amount: refundTotal,
-                reference: dto.reason,
-                notes: dto.reason,
-              },
-            ],
-          },
+        } as Prisma.TransactionUncheckedCreateInput,
+      });
+
+      // Create refund items
+      await tx.transactionItem.createMany({
+        data: refundItems.map((item: any) => {
+          const originalItem = originalTransaction.items.find((i) => i.id === item.id)!;
+          return {
+            tenantId,
+            transactionId: refundTransaction.id,
+            variantId: originalItem.variantId!,
+            productId: originalItem.productId,
+            productName: originalItem.productName,
+            variantName: originalItem.variantName,
+            sku: originalItem.sku,
+            unit: originalItem.unit,
+            quantity: item.quantity,
+            price: originalItem.price,
+            originalPrice: originalItem.price,
+            discount: originalItem.discount,
+            total: toNum(originalItem.price) * item.quantity,
+          };
+        }),
+      });
+
+      // Create refund payment
+      await tx.payment.create({
+        data: {
+          tenantId,
+          userId,
+          transactionId: refundTransaction.id,
+          method: dto.refundMethod as PaymentMethod,
+          amount: refundTotal,
+          reference: dto.reason,
+          notes: dto.reason,
         },
       });
 
@@ -408,7 +437,7 @@ export class TransactionsService {
       throw new ConflictException('Transaksi sudah dibatalkan');
     }
 
-    if (transaction.status === 'COMPLETED' && Number(transaction.paidAmount) > 0) {
+    if (transaction.status === 'COMPLETED' && toNum(transaction.paidAmount) > 0) {
       throw new BadRequestException('Transaksi yang sudah dibayar tidak bisa dibatalkan, gunakan refund');
     }
 
@@ -416,8 +445,8 @@ export class TransactionsService {
       // Restore stock for completed transactions
       if (transaction.status === 'COMPLETED') {
         for (const item of transaction.items) {
-          const stockRecord = await tx.stock.findFirst({ 
-            where: { tenantId, variantId: item.variantId, outletId: transaction.outletId } 
+          const stockRecord = await tx.stock.findFirst({
+            where: { tenantId, variantId: item.variantId, outletId: transaction.outletId },
           });
           if (stockRecord) {
             await tx.stock.update({
@@ -426,6 +455,9 @@ export class TransactionsService {
             });
           }
 
+          // Use Number() directly on the field
+          const stockQty = Number(stockRecord?.quantity ?? 0);
+          const prevQty = stockQty - item.quantity;
           await tx.stockMovement.create({
             data: {
               tenantId,
@@ -433,8 +465,8 @@ export class TransactionsService {
               variantId: item.variantId!,
               type: 'RETURN_IN' as StockMovementType,
               quantity: item.quantity,
-              previousQty: Number(stockRecord?.quantity ?? 0) - item.quantity,
-              newQty: Number(stockRecord?.quantity ?? 0),
+              previousQty: prevQty,
+              newQty: stockQty,
               reference: `VOID-${transaction.receiptNumber}`,
               notes: `Void ${transaction.receiptNumber}: ${reason}`,
               userId,
@@ -446,7 +478,7 @@ export class TransactionsService {
       // Update transaction status - use CANCELLED instead of VOID
       return tx.transaction.update({
         where: { id },
-        data: { status: 'CANCELLED', notes: `${transaction.notes || ''}\nVoid: ${reason}`.trim() },
+        data: { status: 'CANCELLED' as TransactionStatus, notes: `${transaction.notes || ''}\nVoid: ${reason}`.trim() },
       });
     });
   }
@@ -464,9 +496,9 @@ export class TransactionsService {
     const end = new Date(date);
     end.setHours(23, 59, 59, 999);
 
-    const where = { tenantId, outletId, createdAt: { gte: start, lte: end }, status: 'COMPLETED' as const };
+    const where = { tenantId, outletId, createdAt: { gte: start, lte: end }, status: 'COMPLETED' as TransactionStatus };
 
-    const [transactions, stats] = await Promise.all([
+    const result = await Promise.all([
       this.prisma.transaction.findMany({
         where,
         include: { payments: true, items: true, customer: true },
@@ -476,18 +508,20 @@ export class TransactionsService {
         _sum: { total: true, subtotal: true, taxAmount: true, discountAmount: true },
         _count: true,
       }),
-    ]);
+    });
+    const transactions = result[0];
+    const stats = result[1];
 
     const paymentBreakdown = transactions.reduce((acc, t) => {
       for (const p of t.payments) {
-        acc[p.method] = (acc[p.method] || 0) + Number(p.amount);
+        acc[p.method] = (acc[p.method] || 0) + toNum(p.amount);
       }
       return acc;
     }, {} as Record<string, number>);
 
     const topProducts = transactions.flatMap((t) => t.items).reduce((acc, item) => {
       const key = `${item.productName} ${item.variantName || ''}`.trim();
-      acc[key] = (acc[key] || 0) + Number(item.quantity);
+      acc[key] = (acc[key] || 0) + toNum(item.quantity);
       return acc;
     }, {} as Record<string, number>);
 
@@ -495,10 +529,10 @@ export class TransactionsService {
       date: start,
       summary: {
         totalTransactions: stats._count ?? 0,
-        totalSales: stats._sum.total ? Number(stats._sum.total) : 0,
-        totalSubtotal: stats._sum.subtotal ? Number(stats._sum.subtotal) : 0,
-        totalDiscount: stats._sum.discountAmount ? Number(stats._sum.discountAmount) : 0,
-        totalTax: stats._sum.taxAmount ? Number(stats._sum.taxAmount) : 0,
+        totalSales: toNum(stats._sum.total ?? 0),
+        totalSubtotal: toNum(stats._sum.subtotal ?? 0),
+        totalDiscount: toNum(stats._sum.discountAmount ?? 0),
+        totalTax: toNum(stats._sum.taxAmount ?? 0),
       },
       paymentBreakdown,
       topProducts: Object.entries(topProducts)
@@ -522,10 +556,10 @@ export class TransactionsService {
     const end = new Date(endDate);
     end.setHours(23, 59, 59, 999);
 
-    const where: any = { tenantId, createdAt: { gte: start, lte: end }, status: 'COMPLETED' as const };
+    const where: any = { tenantId, createdAt: { gte: start, lte: end }, status: 'COMPLETED' as TransactionStatus };
     if (outletId) where.outletId = outletId;
 
-    const [transactions, stats] = await Promise.all([
+    const result = await Promise.all([
       this.prisma.transaction.findMany({
         where,
         include: { payments: true, items: true, customer: true, outlet: true, user: true },
@@ -536,17 +570,19 @@ export class TransactionsService {
         _count: true,
       }),
     ]);
+    const transactions = result[0];
+    const stats = result[1];
 
     const paymentBreakdown = transactions.reduce((acc, t) => {
       for (const p of t.payments) {
-        acc[p.method] = (acc[p.method] || 0) + Number(p.amount);
+        acc[p.method] = (acc[p.method] || 0) + toNum(p.amount);
       }
       return acc;
     }, {} as Record<string, number>);
 
     const topProducts = transactions.flatMap((t) => t.items).reduce((acc, item) => {
       const key = `${item.productName} ${item.variantName || ''}`.trim();
-      acc[key] = (acc[key] || 0) + Number(item.quantity);
+      acc[key] = (acc[key] || 0) + toNum(item.quantity);
       return acc;
     }, {} as Record<string, number>);
 
@@ -554,7 +590,7 @@ export class TransactionsService {
     for (const t of transactions) {
       const dateKey = t.createdAt.toISOString().split('T')[0];
       if (!dailySales[dateKey]) dailySales[dateKey] = { total: 0, count: 0 };
-      dailySales[dateKey].total += Number(t.total);
+      dailySales[dateKey].total += toNum(t.total);
       dailySales[dateKey].count += 1;
     }
 
@@ -562,11 +598,11 @@ export class TransactionsService {
       period: { start, end },
       summary: {
         totalTransactions: stats._count ?? 0,
-        totalSales: stats._sum.total ? Number(stats._sum.total) : 0,
-        totalSubtotal: stats._sum.subtotal ? Number(stats._sum.subtotal) : 0,
-        totalDiscount: stats._sum.discountAmount ? Number(stats._sum.discountAmount) : 0,
-        totalTax: stats._sum.taxAmount ? Number(stats._sum.taxAmount) : 0,
-        avgTransaction: stats._count && stats._sum.total ? Number(stats._sum.total) / stats._count : 0,
+        totalSales: toNum(stats._sum.total ?? 0),
+        totalSubtotal: toNum(stats._sum.subtotal ?? 0),
+        totalDiscount: toNum(stats._sum.discountAmount ?? 0),
+        totalTax: toNum(stats._sum.taxAmount ?? 0),
+        avgTransaction: stats._count && stats._sum.total ? toNum(stats._sum.total) / stats._count : 0,
       },
       dailySales: Object.entries(dailySales).map(([date, data]) => ({ date, ...data })),
       paymentBreakdown,
@@ -581,7 +617,7 @@ export class TransactionsService {
     const where: any = { tenantId };
     if (outletId) where.outletId = outletId;
 
-    const [summary, lowStockItems, outOfStockItems, recentMovements] = await Promise.all([
+    const result = await Promise.all([
       this.prisma.stock.aggregate({
         where,
         _sum: { quantity: true },
@@ -604,11 +640,15 @@ export class TransactionsService {
         include: { variant: { include: { product: true } }, outlet: true, user: { select: { fullName: true } } },
       }),
     ]);
+    const summary = result[0];
+    const lowStockItems = result[1];
+    const outOfStockItems = result[2];
+    const recentMovements = result[3];
 
     return {
       summary: {
         totalProducts: summary._count ?? 0,
-        totalQuantity: summary._sum.quantity ?? 0,
+        totalQuantity: toNum(summary._sum.quantity ?? 0),
         lowStockCount: lowStockItems.length,
         outOfStockCount: outOfStockItems.length,
         totalStockValue: 0,
@@ -617,8 +657,8 @@ export class TransactionsService {
         variantId: s.variantId,
         productName: s.variant?.product?.name || '',
         variantName: s.variant?.name || '',
-        quantity: Number(s.quantity),
-        minQuantity: Number(s.minQuantity),
+        quantity: toNum(s.quantity),
+        minQuantity: toNum(s.minQuantity),
         outlet: { name: s.outlet?.name || '', code: s.outlet?.code || '' },
       })),
       outOfStockItems: outOfStockItems.map((s) => ({
@@ -630,7 +670,7 @@ export class TransactionsService {
       recentMovements: recentMovements.map((m) => ({
         variantId: m.variantId,
         type: m.type,
-        quantity: Number(m.quantity),
+        quantity: toNum(m.quantity),
         previousQty: 0,
         newQty: 0,
         reference: m.reference,
@@ -640,4 +680,3 @@ export class TransactionsService {
       })),
     };
   }
-}

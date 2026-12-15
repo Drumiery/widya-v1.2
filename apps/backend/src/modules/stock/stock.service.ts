@@ -5,35 +5,40 @@ import {
   ConflictException,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
-import {
-  AdjustStockDto,
-  TransferStockDto,
-  StockMovementQueryDto,
-} from './dto';
-import { StockMovementType, Prisma } from '@prisma/client';
+import { PaginationParams, paginate, buildPrismaOrderBy } from '../../common/utils/pagination';
+
+import { AdjustStockDto } from './dto/adjust-stock.dto';
+import { TransferStockDto } from './dto/transfer-stock.dto';
+import { StockMovementQueryDto } from './dto/stock-movement-query.dto';
+import { StockMovementType } from '@prisma/client';
 
 @Injectable()
 export class StockService {
   constructor(private prisma: PrismaService) {}
 
+  // ==================== STOCK QUERIES ====================
+
   async findAll(tenantId: string, params: any, outletId?: string) {
-    const page = parseInt(params.page) || 1;
-    const limit = parseInt(params.limit) || 20;
-    const skip = (page - 1) * limit;
-    const { sortBy = 'variantId', sortOrder = 'asc', ...filters } = params;
-
+    const { page = 1, limit = 20, search, lowStock } = params;
     const where: any = { tenantId };
-
-    if (filters.outletId) where.outletId = filters.outletId;
-    if (filters.variantId) where.variantId = filters.variantId;
-    if (filters.lowStock) where.quantity = { lte: 10 };
+    if (outletId) where.outletId = outletId;
+    if (search) {
+      where.OR = [
+        { variant: { product: { name: { contains: search, mode: 'insensitive' } } } },
+        { variant: { sku: { contains: search, mode: 'insensitive' } } },
+        { variant: { barcode: { contains: search, mode: 'insensitive' } } },
+      ];
+    }
+    if (lowStock) {
+      where.quantity = { lte: this.prisma.stock.fields.minQuantity };
+    }
 
     const [data, total] = await Promise.all([
       this.prisma.stock.findMany({
         where,
-        skip,
+        orderBy: { updatedAt: 'desc' },
+        skip: (page - 1) * limit,
         take: limit,
-        orderBy: { [sortBy]: sortOrder },
         include: {
           variant: { include: { product: true } },
           outlet: true,
@@ -42,34 +47,11 @@ export class StockService {
       this.prisma.stock.count({ where }),
     ]);
 
-    return {
-      data,
-      meta: {
-        total,
-        page,
-        limit,
-        totalPages: Math.ceil(total / limit),
-        sort: sortBy,
-        order: sortOrder,
-      },
-    };
-  }
-
-  async findById(tenantId: string, variantId: string, outletId: string) {
-    const stock = await this.prisma.stock.findFirst({
-      where: { tenantId, variantId, outletId },
-      include: { variant: { include: { product: true } }, outlet: true },
-    });
-
-    if (!stock) throw new NotFoundException('Stock tidak ditemukan');
-    return stock;
+    return paginate(data, total, { page, limit, sort: 'updatedAt', order: 'desc', search: '' });
   }
 
   async getLowStock(tenantId: string, outletId?: string) {
-    const where: any = {
-      tenantId,
-      quantity: { lte: Prisma.raw('minStock') },
-    };
+    const where: any = { tenantId, quantity: { lte: this.prisma.stock.fields.minQuantity } };
     if (outletId) where.outletId = outletId;
 
     return this.prisma.stock.findMany({
@@ -82,212 +64,269 @@ export class StockService {
     const where: any = { tenantId };
     if (outletId) where.outletId = outletId;
 
-    const [totalProducts, lowStockCount, outOfStockCount, totalValue] = await Promise.all([
-      this.prisma.stock.count({ where }),
-      this.prisma.stock.count({
-        where: { ...where, quantity: { lte: Prisma.raw('minStock'), gt: 0 } },
-      }),
-      this.prisma.stock.count({ where: { ...where, quantity: 0 } }),
+    const [totalProducts, totalStock, lowStock, outOfStock] = await Promise.all([
+      this.prisma.stock.count({ where: { tenantId, ...(outletId && { outletId }) } }),
       this.prisma.stock.aggregate({
-        where,
+        where: { tenantId, ...(outletId && { outletId }) },
         _sum: { quantity: true },
+      }),
+      this.prisma.stock.count({
+        where: { tenantId, quantity: { lte: this.prisma.stock.fields.minQuantity }, ...(outletId && { outletId }) },
+      }),
+      this.prisma.stock.count({
+        where: { tenantId, quantity: { lte: 0 }, ...(outletId && { outletId }) },
       }),
     ]);
 
     return {
       totalProducts,
-      lowStockCount,
-      outOfStockCount,
-      totalQuantity: totalValue._sum.quantity || 0,
+      totalQuantity: totalStock._sum.quantity || 0,
+      lowStockCount: lowStock,
+      outOfStockCount: outOfStock,
     };
   }
 
+  // ==================== STOCK ADJUSTMENTS ====================
+
   async adjustStock(tenantId: string, outletId: string, dto: AdjustStockDto) {
-    const { variantId, type, quantity, reason, referenceId, referenceType } = dto;
+    const { variantId, quantity, type, reference, notes } = dto;
 
     const stock = await this.prisma.stock.findFirst({
-      where: { tenantId, outletId, variantId },
+      where: { tenantId, variantId, outletId },
     });
 
-    if (!stock) throw new NotFoundException('Stock tidak ditemukan untuk variant ini');
+    if (!stock) {
+      throw new NotFoundException('Stock tidak ditemukan');
+    }
 
     let newQuantity: number;
     let movementType: StockMovementType;
 
     switch (type) {
-      case 'IN':
-        newQuantity = stock.quantity + quantity;
-        movementType = StockMovementType.PURCHASE;
+      case StockMovementType.PURCHASE:
+      case StockMovementType.RETURN_IN:
+      case StockMovementType.TRANSFER_IN:
+      case StockMovementType.OPENING:
+        newQuantity = Number(stock.quantity) + quantity;
+        movementType = type;
         break;
-      case 'OUT':
-        newQuantity = stock.quantity - quantity;
+      case StockMovementType.SALE:
+      case StockMovementType.RETURN_OUT:
+      case StockMovementType.TRANSFER_OUT:
+      case StockMovementType.WASTE:
+        newQuantity = Number(stock.quantity) - quantity;
         if (newQuantity < 0) throw new BadRequestException('Stock tidak mencukupi');
-        movementType = StockMovementType.SALE;
+        movementType = type;
         break;
-      case 'ADJUSTMENT':
+      case StockMovementType.ADJUSTMENT:
         newQuantity = quantity;
         movementType = StockMovementType.ADJUSTMENT;
         break;
       default:
-        throw new BadRequestException('Tipe adjustment tidak valid');
+        throw new BadRequestException('Tipe pergerakan stock tidak valid');
     }
 
-    const [updatedStock, movement] = await this.prisma.$transaction([
-      this.prisma.stock.update({
+    return this.prisma.$transaction(async (tx) => {
+      const updatedStock = await tx.stock.update({
         where: { id: stock.id },
-        data: { quantity: newQuantity, lastCountedAt: new Date() },
-        include: { variant: { include: { product: true } }, outlet: true },
-      }),
-      this.prisma.stockMovement.create({
+        data: { quantity: newQuantity },
+      });
+
+      await tx.stockMovement.create({
         data: {
           tenantId,
           outletId,
           variantId,
           type: movementType,
-          previousQty: stock.quantity,
+          quantity,
+          previousQty: Number(stock.quantity),
           newQty: newQuantity,
-          quantity: Math.abs(newQuantity - stock.quantity),
-          reason,
-          referenceId,
-          referenceType,
+          reference,
+          notes,
           userId: 'system', // Will be overridden by controller
         },
-      }),
-    ]);
+      });
 
-    return { stock: updatedStock, movement };
+      return updatedStock;
+    });
   }
 
   async bulkAdjustStock(tenantId: string, dto: any) {
-    const { adjustments, userId } = dto;
-    const results = [];
+    const { items } = dto;
 
-    for (const adj of adjustments) {
-      const { variantId, outletId, type, quantity, reason } = adj;
-      try {
-        const result = await this.adjustStock(tenantId, outletId, {
-          variantId,
-          type,
-          quantity,
-          reason,
+    return this.prisma.$transaction(async (tx) => {
+      const results = [];
+      for (const item of items) {
+        const stock = await tx.stock.findFirst({
+          where: { tenantId, variantId: item.variantId, outletId: item.outletId },
         });
-        results.push({ success: true, variantId, ...result });
-      } catch (error) {
-        results.push({ success: false, variantId, error: error.message });
-      }
-    }
 
-    return results;
+        if (!stock) {
+          throw new NotFoundException(`Stock tidak ditemukan untuk varian ${item.variantId}`);
+        }
+
+        let newQuantity: number;
+        let movementType: StockMovementType;
+
+        switch (item.type) {
+          case StockMovementType.PURCHASE:
+          case StockMovementType.RETURN_IN:
+          case StockMovementType.TRANSFER_IN:
+          case StockMovementType.OPENING:
+            newQuantity = Number(stock.quantity) + item.quantity;
+            movementType = item.type;
+            break;
+          case StockMovementType.SALE:
+          case StockMovementType.RETURN_OUT:
+          case StockMovementType.TRANSFER_OUT:
+          case StockMovementType.WASTE:
+            newQuantity = Number(stock.quantity) - item.quantity;
+            if (newQuantity < 0) throw new BadRequestException(`Stock tidak mencukupi untuk varian ${item.variantId}`);
+            movementType = item.type;
+            break;
+          case StockMovementType.ADJUSTMENT:
+            newQuantity = item.quantity;
+            movementType = StockMovementType.ADJUSTMENT;
+            break;
+          default:
+            throw new BadRequestException('Tipe pergerakan stock tidak valid');
+        }
+
+        await tx.stock.update({
+          where: { id: stock.id },
+          data: { quantity: newQuantity },
+        });
+
+        await tx.stockMovement.create({
+          data: {
+            tenantId,
+            outletId: item.outletId,
+            variantId: item.variantId,
+            type: movementType,
+            quantity: item.quantity,
+            previousQty: Number(stock.quantity),
+            newQty: newQuantity,
+            reference: item.reference,
+            notes: item.notes,
+            userId: 'system',
+          },
+        });
+
+        results.push({ variantId: item.variantId, newQuantity });
+      }
+      return results;
+    });
   }
 
-  async getMovements(tenantId: string, params: StockMovementQueryDto, outletId?: string) {
-    const page = parseInt(params.page) || 1;
-    const limit = parseInt(params.limit) || 20;
-    const skip = (page - 1) * limit;
-
+  async getMovements(tenantId: string, params: any, outletId?: string) {
+    const { page = 1, limit = 20, type, search } = params;
     const where: any = { tenantId };
     if (outletId) where.outletId = outletId;
-    if (params.type) where.type = params.type;
-    if (params.search) {
+    if (type) where.type = type;
+    if (search) {
       where.OR = [
-        { variant: { product: { name: { contains: params.search, mode: 'insensitive' } } } },
-        { variant: { sku: { contains: params.search, mode: 'insensitive' } } },
+        { variant: { product: { name: { contains: search, mode: 'insensitive' } } } },
+        { variant: { sku: { contains: search, mode: 'insensitive' } } },
+        { reference: { contains: search, mode: 'insensitive' } },
       ];
     }
 
     const [data, total] = await Promise.all([
       this.prisma.stockMovement.findMany({
         where,
-        skip,
-        take: limit,
         orderBy: { createdAt: 'desc' },
-        include: { variant: { include: { product: true } }, outlet: true, user: { select: { id: true, name: true } } },
+        skip: (page - 1) * limit,
+        take: limit,
+        include: { variant: { include: { product: true } }, outlet: true, user: true },
       }),
       this.prisma.stockMovement.count({ where }),
     ]);
 
-    return {
-      data,
-      meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
-    };
+    return paginate(data, total, { page, limit, sort: 'createdAt', order: 'desc', search: '' });
   }
 
-  async transferStock(tenantId: string, dto: TransferStockDto, userId: string) {
-    const { sourceOutletId, destinationOutletId, variantId, quantity, reason } = dto;
+  async transferStock(tenantId: string, dto: any, userId: string) {
+    const { items } = dto;
 
-    if (sourceOutletId === destinationOutletId) {
-      throw new BadRequestException('Outlet asal dan tujuan tidak boleh sama');
-    }
+    return this.prisma.$transaction(async (tx) => {
+      const results = [];
+      for (const item of items) {
+        const { variantId, sourceOutletId, destinationOutletId, quantity, reason } = item;
 
-    // Check source stock
-    const sourceStock = await this.prisma.stock.findFirst({
-      where: { tenantId, outletId: sourceOutletId, variantId },
+        const sourceStock = await tx.stock.findFirst({
+          where: { tenantId, variantId, outletId: sourceOutletId },
+        });
+
+        if (!sourceStock) {
+          throw new NotFoundException(`Stock tidak ditemukan di outlet asal`);
+        }
+
+        if (Number(sourceStock.quantity) < quantity) {
+          throw new BadRequestException('Stock tidak mencukupi di outlet asal');
+        }
+
+        let destStock = await tx.stock.findFirst({
+          where: { tenantId, variantId, outletId: destinationOutletId },
+        });
+
+        if (!destStock) {
+          destStock = await tx.stock.create({
+            data: {
+              tenantId,
+              variantId,
+              outletId: destinationOutletId,
+              quantity: 0,
+              minQuantity: 5,
+            },
+          });
+        }
+
+        const sourceNewQty = Number(sourceStock.quantity) - quantity;
+        const destNewQty = Number(destStock.quantity) + quantity;
+
+        await tx.stock.update({
+          where: { id: sourceStock.id },
+          data: { quantity: sourceNewQty },
+        });
+
+        await tx.stock.update({
+          where: { id: destStock.id },
+          data: { quantity: destNewQty },
+        });
+
+        await tx.stockMovement.create({
+          data: {
+            tenantId,
+            outletId: sourceOutletId,
+            variantId,
+            type: StockMovementType.TRANSFER_OUT,
+            quantity,
+            previousQty: Number(sourceStock.quantity),
+            newQty: sourceNewQty,
+            reference: `TRANSFER-${destinationOutletId}`,
+            notes: reason || `Transfer ke outlet ${destinationOutletId}`,
+            userId,
+          },
+        });
+
+        await tx.stockMovement.create({
+          data: {
+            tenantId,
+            outletId: destinationOutletId,
+            variantId,
+            type: StockMovementType.TRANSFER_IN,
+            quantity,
+            previousQty: Number(destStock.quantity),
+            newQty: destNewQty,
+            reference: `TRANSFER-${sourceOutletId}`,
+            notes: reason || `Transfer dari outlet ${sourceOutletId}`,
+            userId,
+          },
+        });
+
+        results.push({ variantId, sourceOutletId, destinationOutletId, quantity });
+      }
+      return results;
     });
-
-    if (!sourceStock) throw new NotFoundException('Stock tidak ditemukan di outlet asal');
-    if (sourceStock.quantity < quantity) {
-      throw new BadRequestException('Stock tidak mencukupi di outlet asal');
-    }
-
-    // Check or create destination stock
-    let destStock = await this.prisma.stock.findFirst({
-      where: { tenantId, outletId: destinationOutletId, variantId },
-    });
-
-    if (!destStock) {
-      const variant = await this.prisma.variant.findFirst({ where: { id: variantId, tenantId } });
-      if (!variant) throw new NotFoundException('Variant tidak ditemukan');
-
-      destStock = await this.prisma.stock.create({
-        data: {
-          tenantId,
-          outletId: destinationOutletId,
-          productId: variant.productId,
-          variantId,
-          quantity: 0,
-          minStock: variant.minStock || 10,
-          maxStock: variant.maxStock || 1000,
-        },
-      });
-    }
-
-    const [updatedSource, updatedDest, outMovement, inMovement] = await this.prisma.$transaction([
-      this.prisma.stock.update({
-        where: { id: sourceStock.id },
-        data: { quantity: sourceStock.quantity - quantity },
-      }),
-      this.prisma.stock.update({
-        where: { id: destStock.id },
-        data: { quantity: destStock.quantity + quantity },
-      }),
-      this.prisma.stockMovement.create({
-        data: {
-          tenantId,
-          outletId: sourceOutletId,
-          variantId,
-          type: StockMovementType.TRANSFER_OUT,
-          previousQty: sourceStock.quantity,
-          newQty: sourceStock.quantity - quantity,
-          quantity,
-          reason: `Transfer ke outlet ${destinationOutletId}: ${reason}`,
-          userId,
-        },
-      }),
-      this.prisma.stockMovement.create({
-        data: {
-          tenantId,
-          outletId: destinationOutletId,
-          variantId,
-          type: StockMovementType.TRANSFER_IN,
-          previousQty: destStock.quantity,
-          newQty: destStock.quantity + quantity,
-          quantity,
-          reason: `Transfer dari outlet ${sourceOutletId}: ${reason}`,
-          userId,
-        },
-      }),
-    ]);
-
-    return { sourceStock: updatedSource, destStock: updatedDest, outMovement, inMovement };
   }
 }

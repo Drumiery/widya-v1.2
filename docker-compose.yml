@@ -41,11 +41,12 @@ services:
     environment:
       DATABASE_URL: "postgresql://postgres:postgres123@postgres:5432/widya?schema=public"
       REDIS_URL: "redis://redis:6379"
-      JWT_SECRET: ${JWT_SECRET}
-      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
+      JWT_SECRET: ${JWT_SECRET:-your-super-secret-jwt-key-min-32-chars-change-in-production}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-your-super-secret-refresh-key-min-32-chars-change-in-production}
       PORT: 3001
       NODE_ENV: development
       FRONTEND_URL: http://localhost:3000
+      BASE_DOMAIN: widya.app
     volumes:
       - ./apps/backend/src:/app/apps/backend/src
       - ./packages:/app/packages
@@ -55,6 +56,24 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: .
+      dockerfile: apps/frontend/Dockerfile.dev
+    container_name: widya-frontend
+    ports:
+      - "3000:3000"
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:3002
+      NODE_ENV: development
+    volumes:
+      - ./apps/frontend/src:/app/apps/frontend/src
+      - ./packages:/app/packages
+      - /app/apps/frontend/node_modules
+    depends_on:
+      - backend
     restart: unless-stopped
 
 volumes:

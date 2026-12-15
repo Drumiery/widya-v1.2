@@ -13,7 +13,7 @@ import type { Request } from 'express';
 
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
-import { Roles, RequireTenant, RequireOutlet } from '../../common/decorators';
+import { Roles, RequireTenant, RequireOutlet, CurrentUser } from '../../common/decorators';
 
 import { TenantService } from './tenant.service';
 import { CreateTenantDto } from './dto/create-tenant.dto';
@@ -56,9 +56,9 @@ export class TenantController {
   @RequireTenant()
   @Roles('SUPER_ADMIN', 'OWNER')
   @ApiOperation({ summary: 'Get tenant by ID' })
-  async getTenant(@Req() req: Request, @Param('id') id: string) {
+  async getTenant(@CurrentUser() user: any, @Req() req: Request, @Param('id') id: string) {
     const membership = req.membership;
-    const isSuperAdmin = req.authUser?.isSuperAdmin;
+    const isSuperAdmin = user?.isSuperAdmin;
 
     if (!isSuperAdmin && membership?.tenantId !== id) {
       throw new ForbiddenException('Tidak memiliki akses ke tenant ini');
@@ -72,12 +72,13 @@ export class TenantController {
   @Roles('SUPER_ADMIN', 'OWNER')
   @ApiOperation({ summary: 'Update tenant' })
   async updateTenant(
+    @CurrentUser() user: any,
     @Req() req: Request,
     @Param('id') id: string,
     @Body() dto: UpdateTenantDto,
   ) {
     const membership = req.membership;
-    const isSuperAdmin = req.authUser?.isSuperAdmin;
+    const isSuperAdmin = user?.isSuperAdmin;
 
     if (!isSuperAdmin && membership?.tenantId !== id) {
       throw new ForbiddenException('Tidak memiliki akses ke tenant ini');

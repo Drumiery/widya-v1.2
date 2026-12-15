@@ -1,58 +1,81 @@
+import { Injectable, NestMiddleware } from '@nestjs/common';
 import { Request, Response, NextFunction } from 'express';
+import { PrismaService } from '../../prisma/prisma.service';
 import { ConfigService } from '@nestjs/config';
 
-interface TenantRequest extends Request {
-  tenant?: any;
-  outlet?: any;
-  membership?: any;
-}
+@Injectable()
+export class TenantMiddleware implements NestMiddleware {
+  constructor(
+    private prisma: PrismaService,
+    private configService: ConfigService,
+  ) {}
 
-export const tenantMiddleware = (configService: ConfigService) => {
-  return async (req: any, _res: Response, next: NextFunction) => {
+  async use(req: any, _res: Response, next: NextFunction) {
     try {
       const tenantId = req.headers['x-tenant-id'] as string;
       const host = req.headers.host || '';
-      const baseDomain = configService.get<string>('BASE_DOMAIN') || 'widya.app';
-      
+      const baseDomain = this.configService.get<string>('BASE_DOMAIN') || 'widya.app';
+
       let subdomain = null;
       if (host.endsWith(`.${baseDomain}`)) {
         subdomain = host.replace(`.${baseDomain}`, '');
       }
 
-      if (process.env.NODE_ENV === 'development' && !tenantId && !subdomain) {
-        req.tenant = {
-          id: 'demo-tenant-id',
-          name: 'Demo Tenant',
-          slug: 'demo',
-          status: 'ACTIVE',
-        };
-        req.outlet = {
-          id: 'demo-outlet-id',
-          name: 'Demo Outlet',
-          code: 'DEMO001',
-          tenantId: 'demo-tenant-id',
-        };
-        req.membership = {
-          userId: 'demo-user-id',
-          tenantId: 'demo-tenant-id',
-          outletId: 'demo-outlet-id',
-          role: { name: 'OWNER', permissions: ['*'] },
-        };
-        return next();
-      }
-
+      // Find tenant from DB based on tenantId header or subdomain
+      let tenant = null;
       if (tenantId) {
-        req.tenant = { id: tenantId };
+        tenant = await this.prisma.tenant.findUnique({
+          where: { id: tenantId },
+        });
+      } else if (subdomain) {
+        tenant = await this.prisma.tenant.findUnique({
+          where: { slug: subdomain },
+        });
       }
 
+      if (tenant) {
+        req.tenant = {
+          id: tenant.id,
+          name: tenant.name,
+          slug: tenant.slug,
+          status: tenant.status,
+        };
+      }
+
+      // Find outlet from DB based on x-outlet-id header
       const outletId = req.headers['x-outlet-id'] as string;
-      if (outletId) {
-        req.outlet = { id: outletId };
+      if (outletId && tenant) {
+        const outlet = await this.prisma.outlet.findUnique({
+          where: { id: outletId },
+        });
+        if (outlet && outlet.tenantId === tenant.id) {
+          req.outlet = {
+            id: outlet.id,
+            name: outlet.name,
+            code: outlet.code,
+            tenantId: outlet.tenantId,
+          };
+        }
+      }
+
+      // If tenant is found but no outlet specified, get the main outlet
+      if (tenant && !req.outlet) {
+        const mainOutlet = await this.prisma.outlet.findFirst({
+          where: { tenantId: tenant.id, isMain: true, isActive: true },
+        });
+        if (mainOutlet) {
+          req.outlet = {
+            id: mainOutlet.id,
+            name: mainOutlet.name,
+            code: mainOutlet.code,
+            tenantId: mainOutlet.tenantId,
+          };
+        }
       }
     } catch (error) {
       console.error('Tenant middleware error:', error);
     }
 
     next();
-  };
-};
+  }
+}

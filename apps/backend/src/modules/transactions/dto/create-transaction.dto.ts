@@ -36,11 +36,6 @@ export class TransactionItemDto {
   @IsOptional()
   @IsEnum(['NONE', 'PERCENT', 'AMOUNT', 'BUY_X_GET_Y'])
   discountType?: 'NONE' | 'PERCENT' | 'AMOUNT' | 'BUY_X_GET_Y';
-
-  @ApiPropertyOptional({ example: 'uuid-outlet' })
-  @IsOptional()
-  @IsUUID()
-  outletId?: string;
 }
 
 export class PaymentDto {

@@ -114,13 +114,13 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const authUser = req.authUser as { sub: string } | undefined;
-    if (!authUser) {
+    const user = req.user as { sub: string } | undefined;
+    if (!user) {
       throw new UnauthorizedException('User tidak ditemukan');
     }
     const refreshToken = req.cookies?.refreshToken;
 
-    await this.authService.logout(authUser.sub, refreshToken);
+    await this.authService.logout(user.sub, refreshToken);
 
     res.clearCookie('refreshToken');
 
@@ -136,11 +136,11 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const authUser = req.authUser as { sub: string } | undefined;
-    if (!authUser) {
+    const user = req.user as { sub: string } | undefined;
+    if (!user) {
       throw new UnauthorizedException('User tidak ditemukan');
     }
-    await this.authService.logoutAll(authUser.sub);
+    await this.authService.logoutAll(user.sub);
 
     res.clearCookie('refreshToken');
 

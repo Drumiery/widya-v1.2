@@ -1,4 +1,4 @@
-import { IsString, IsEmail, IsOptional, IsPhoneNumber, IsEnum, IsNumber, Min, IsArray, Matches } from 'class-validator';
+import { IsString, IsEmail, IsOptional, IsPhoneNumber, IsEnum, IsNumber, Min, IsArray, Matches, MinLength } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { CustomerTier, Gender } from '@prisma/client';
 

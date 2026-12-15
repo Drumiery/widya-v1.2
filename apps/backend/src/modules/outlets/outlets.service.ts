@@ -102,22 +102,22 @@ export class OutletsService {
     return { success: true };
   }
 
-  // Settings
-  async getSettings(tenantId: string, outletId: string) {
-    let settings = await this.prisma.outletSettings.findFirst({ where: { tenantId, outletId } });
+  // Settings - OutletSetting is related via outletId only (no tenantId field)
+  async getSettings(outletId: string) {
+    let settings = await this.prisma.outletSetting.findUnique({ where: { outletId } });
     if (!settings) {
-      settings = await this.prisma.outletSettings.create({
-        data: { tenantId, outletId, receiptFooter: 'Terima kasih', taxRate: 0.11 },
+      settings = await this.prisma.outletSetting.create({
+        data: { outletId, receiptFooter: 'Terima kasih', taxRate: 11 },
       });
     }
     return settings;
   }
 
-  async updateSettings(tenantId: string, outletId: string, dto: any) {
-    return this.prisma.outletSettings.upsert({
-      where: { tenantId_outletId: { tenantId, outletId } },
+  async updateSettings(outletId: string, dto: any) {
+    return this.prisma.outletSetting.upsert({
+      where: { outletId },
       update: dto,
-      create: { tenantId, outletId, ...dto },
+      create: { outletId, ...dto },
     });
   }
 }

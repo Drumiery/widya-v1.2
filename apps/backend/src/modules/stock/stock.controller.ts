@@ -20,7 +20,7 @@ import { Roles, RequireTenant, RequireOutlet } from '../../common/decorators';
 
 @ApiTags('Stock')
 @ApiBearerAuth()
-@UseGuards(/* JwtAuthGuard, RolesGuard */)
+@UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('stock')
 export class StockController {
   constructor(private stockService: StockService) {}

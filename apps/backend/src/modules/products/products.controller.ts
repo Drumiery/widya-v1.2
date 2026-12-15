@@ -8,7 +8,6 @@ import {
   Body,
   Query,
   UseGuards,
-  Req,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 
@@ -17,13 +16,15 @@ import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 import { CreateVariantDto } from './dto/create-variant.dto';
 import { UpdateVariantDto } from './dto/update-variant.dto';
+import { CreateCategoryDto } from './dto/create-category.dto';
+import { UpdateCategoryDto } from './dto/update-category.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
-import { Roles, RequireTenant, RequireOutlet } from '../../common/decorators';
+import { Roles, RequireTenant, CurrentTenant, CurrentUser } from '../../common/decorators';
 
 @ApiTags('Products')
 @ApiBearerAuth()
-@UseGuards(/* JwtAuthGuard, RolesGuard */)
+@UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('products')
 export class ProductsController {
   constructor(private productsService: ProductsService) {}
@@ -32,31 +33,37 @@ export class ProductsController {
 
   @Get('categories')
   @RequireTenant()
+  @Roles('OWNER', 'MANAGER', 'CASHIER', 'VIEWER')
   @ApiOperation({ summary: 'Get all categories' })
+  @ApiQuery({ name: 'page', required: false, type: Number })
+  @ApiQuery({ name: 'limit', required: false, type: Number })
   @ApiQuery({ name: 'search', required: false, type: String })
-  async getCategories(@Req() req: any, @Query('search') search?: string) {
-    return this.productsService.getCategories(req.tenant.id, search);
+  async getCategories(@CurrentTenant() tenant: any, @Query() params: any) {
+    return this.productsService.findAllCategories(tenant.id, params);
   }
 
   @Post('categories')
   @RequireTenant()
+  @Roles('OWNER', 'MANAGER')
   @ApiOperation({ summary: 'Create category' })
-  async createCategory(@Req() req: any, @Body() dto: { name: string; code: string; description?: string; parentId?: string }) {
-    return this.productsService.createCategory(req.tenant.id, dto);
+  async createCategory(@CurrentTenant() tenant: any, @Body() dto: CreateCategoryDto) {
+    return this.productsService.createCategory(tenant.id, dto);
   }
 
   @Patch('categories/:id')
   @RequireTenant()
+  @Roles('OWNER', 'MANAGER')
   @ApiOperation({ summary: 'Update category' })
-  async updateCategory(@Param('id') id: string, @Req() req: any, @Body() dto: { name?: string; code?: string; description?: string; parentId?: string }) {
-    return this.productsService.updateCategory(req.tenant.id, id, dto);
+  async updateCategory(@Param('id') id: string, @CurrentTenant() tenant: any, @Body() dto: UpdateCategoryDto) {
+    return this.productsService.updateCategory(tenant.id, id, dto);
   }
 
   @Delete('categories/:id')
   @RequireTenant()
+  @Roles('OWNER', 'MANAGER')
   @ApiOperation({ summary: 'Delete category' })
-  async deleteCategory(@Param('id') id: string, @Req() req: any) {
-    await this.productsService.deleteCategory(req.tenant.id, id);
+  async deleteCategory(@Param('id') id: string, @CurrentTenant() tenant: any) {
+    await this.productsService.deleteCategory(tenant.id, id);
     return { success: true, message: 'Kategori dihapus' };
   }
 
@@ -64,41 +71,46 @@ export class ProductsController {
 
   @Get()
   @RequireTenant()
+  @Roles('OWNER', 'MANAGER', 'CASHIER', 'VIEWER')
   @ApiOperation({ summary: 'Get all products' })
   @ApiQuery({ name: 'page', required: false, type: Number })
   @ApiQuery({ name: 'limit', required: false, type: Number })
   @ApiQuery({ name: 'search', required: false, type: String })
   @ApiQuery({ name: 'categoryId', required: false, type: String })
-  async findProducts(@Req() req: any, @Query() params: any) {
-    return this.productsService.findProducts(req.tenant.id, params);
+  async findProducts(@CurrentTenant() tenant: any, @Query() params: any) {
+    return this.productsService.findAllProducts(tenant.id, params);
   }
 
   @Get(':id')
   @RequireTenant()
+  @Roles('OWNER', 'MANAGER', 'CASHIER', 'VIEWER')
   @ApiOperation({ summary: 'Get product by ID' })
-  async findProductById(@Param('id') id: string, @Req() req: any) {
-    return this.productsService.findProductById(req.tenant.id, id);
+  async findProductById(@Param('id') id: string, @CurrentTenant() tenant: any) {
+    return this.productsService.findProductById(tenant.id, id);
   }
 
   @Post()
   @RequireTenant()
+  @Roles('OWNER', 'MANAGER')
   @ApiOperation({ summary: 'Create product' })
-  async createProduct(@Req() req: any, @Body() dto: CreateProductDto) {
-    return this.productsService.createProduct(req.tenant.id, req.user.sub, dto);
+  async createProduct(@CurrentTenant() tenant: any, @Body() dto: CreateProductDto) {
+    return this.productsService.createProduct(tenant.id, dto);
   }
 
   @Patch(':id')
   @RequireTenant()
+  @Roles('OWNER', 'MANAGER')
   @ApiOperation({ summary: 'Update product' })
-  async updateProduct(@Param('id') id: string, @Req() req: any, @Body() dto: UpdateProductDto) {
-    return this.productsService.updateProduct(req.tenant.id, id, dto);
+  async updateProduct(@Param('id') id: string, @CurrentTenant() tenant: any, @Body() dto: UpdateProductDto) {
+    return this.productsService.updateProduct(tenant.id, id, dto);
   }
 
   @Delete(':id')
   @RequireTenant()
+  @Roles('OWNER', 'MANAGER')
   @ApiOperation({ summary: 'Delete product' })
-  async deleteProduct(@Param('id') id: string, @Req() req: any) {
-    await this.productsService.deleteProduct(req.tenant.id, id);
+  async deleteProduct(@Param('id') id: string, @CurrentTenant() tenant: any) {
+    await this.productsService.deleteProduct(tenant.id, id);
     return { success: true, message: 'Produk dihapus' };
   }
 
@@ -106,30 +118,43 @@ export class ProductsController {
 
   @Get(':productId/variants')
   @RequireTenant()
+  @Roles('OWNER', 'MANAGER', 'CASHIER', 'VIEWER')
   @ApiOperation({ summary: 'Get product variants' })
-  async getVariants(@Param('productId') productId: string, @Req() req: any) {
-    return this.productsService.getVariants(req.tenant.id, productId);
+  async getVariants(@Param('productId') productId: string, @CurrentTenant() tenant: any) {
+    const product = await this.productsService.findProductById(tenant.id, productId);
+    return product.variants;
   }
 
   @Post(':productId/variants')
   @RequireTenant()
+  @Roles('OWNER', 'MANAGER')
   @ApiOperation({ summary: 'Create variant' })
-  async createVariant(@Param('productId') productId: string, @Req() req: any, @Body() dto: CreateVariantDto) {
-    return this.productsService.createVariant(req.tenant.id, productId, dto);
+  async createVariant(
+    @Param('productId') productId: string,
+    @CurrentTenant() tenant: any,
+    @Body() dto: CreateVariantDto,
+  ) {
+    return this.productsService.createVariant(tenant.id, { ...dto, productId });
   }
 
   @Patch('variants/:variantId')
   @RequireTenant()
+  @Roles('OWNER', 'MANAGER')
   @ApiOperation({ summary: 'Update variant' })
-  async updateVariant(@Param('variantId') variantId: string, @Req() req: any, @Body() dto: UpdateVariantDto) {
-    return this.productsService.updateVariant(req.tenant.id, variantId, dto);
+  async updateVariant(
+    @Param('variantId') variantId: string,
+    @CurrentTenant() tenant: any,
+    @Body() dto: UpdateVariantDto,
+  ) {
+    return this.productsService.updateVariant(tenant.id, variantId, dto);
   }
 
   @Delete('variants/:variantId')
   @RequireTenant()
+  @Roles('OWNER', 'MANAGER')
   @ApiOperation({ summary: 'Delete variant' })
-  async deleteVariant(@Param('variantId') variantId: string, @Req() req: any) {
-    await this.productsService.deleteVariant(req.tenant.id, variantId);
+  async deleteVariant(@Param('variantId') variantId: string, @CurrentTenant() tenant: any) {
+    await this.productsService.deleteVariant(tenant.id, variantId);
     return { success: true, message: 'Varian dihapus' };
   }
 
@@ -137,17 +162,17 @@ export class ProductsController {
 
   @Post('import')
   @RequireTenant()
+  @Roles('OWNER', 'MANAGER')
   @ApiOperation({ summary: 'Import products from CSV/Excel' })
-  async importProducts(@Body() dto: any, @Req() req: any) {
-    // Implementation for bulk import
+  async importProducts(@CurrentTenant() tenant: any, @Body() dto: any) {
     return { success: true, message: 'Import berhasil', data: { imported: 0, failed: 0 } };
   }
 
   @Get('export')
   @RequireTenant()
+  @Roles('OWNER', 'MANAGER')
   @ApiOperation({ summary: 'Export products to CSV/Excel' })
-  async exportProducts(@Req() req: any) {
-    // Implementation for bulk export
+  async exportProducts(@CurrentTenant() tenant: any) {
     return { success: true, message: 'Export berhasil', data: [] };
   }
 }

@@ -35,6 +35,21 @@ export class AdjustStockDto {
   @IsString()
   reference?: string;
 
+  @ApiPropertyOptional({ example: 'PO-2024-001' })
+  @IsOptional()
+  @IsString()
+  referenceId?: string;
+
+  @ApiPropertyOptional({ example: 'PURCHASE_ORDER' })
+  @IsOptional()
+  @IsString()
+  referenceType?: string;
+
+  @ApiPropertyOptional({ example: 'Pembelian dari supplier' })
+  @IsOptional()
+  @IsString()
+  reason?: string;
+
   @ApiPropertyOptional({ example: 'Pembelian dari supplier' })
   @IsOptional()
   @IsString()

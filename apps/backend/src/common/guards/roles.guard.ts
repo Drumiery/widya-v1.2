@@ -29,7 +29,7 @@ export class RolesGuard implements CanActivate {
 
     const request = context.switchToHttp().getRequest();
     const user = request.user;
-    const membership = request.membership;
+    const membership = user?.membership;
 
     if (!user) {
       throw new ForbiddenException('User tidak ditemukan');

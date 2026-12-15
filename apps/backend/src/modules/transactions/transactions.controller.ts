@@ -12,12 +12,13 @@ import {
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 
 import { TransactionsService } from './transactions.service';
+import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles, RequireTenant, RequireOutlet } from '../../common/decorators';
 
 @ApiTags('Transactions')
 @ApiBearerAuth()
-@UseGuards(/* JwtAuthGuard, RolesGuard */)
+@UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('transactions')
 export class TransactionsController {
   constructor(private transactionsService: TransactionsService) {}
@@ -107,7 +108,6 @@ export class TransactionsController {
   @ApiOperation({ summary: 'Reprint receipt' })
   async reprint(@Param('id') id: string, @Req() req: any) {
     const transaction = await this.transactionsService.findTransactionById(req.tenant.id, id);
-    // Would trigger print service here
     return { success: true, data: transaction, message: 'Struk dikirim ke printer' };
   }
 }
