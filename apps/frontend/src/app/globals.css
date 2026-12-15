@@ -13,6 +13,16 @@
     --color-popover-foreground: #171717;
     --color-primary: #171717;
     --color-primary-foreground: #ffffff;
+    --color-primary-50: #f5f5f5;
+    --color-primary-100: #e5e5e5;
+    --color-primary-200: #d4d4d4;
+    --color-primary-300: #a3a3a3;
+    --color-primary-400: #737373;
+    --color-primary-500: #171717;
+    --color-primary-600: #171717;
+    --color-primary-700: #171717;
+    --color-primary-800: #171717;
+    --color-primary-900: #171717;
     --color-secondary: #ebebeb;
     --color-secondary-foreground: #171717;
     --color-muted: #ebebeb;
@@ -47,6 +57,16 @@
     --color-popover-foreground: #f7f8f8;
     --color-primary: #5e6ad2;
     --color-primary-foreground: #ffffff;
+    --color-primary-50: #eff0f9;
+    --color-primary-100: #dfe1f3;
+    --color-primary-200: #bfc4e7;
+    --color-primary-300: #9aa3d8;
+    --color-primary-400: #7580c8;
+    --color-primary-500: #5e6ad2;
+    --color-primary-600: #4e58c0;
+    --color-primary-700: #3e46a8;
+    --color-primary-800: #323888;
+    --color-primary-900: #2a2e6a;
     --color-secondary: #191a1b;
     --color-secondary-foreground: #f7f8f8;
     --color-muted: #191a1b;
@@ -64,6 +84,9 @@
     --shadow-surface: rgba(255,255,255,0.05) 0px 0px 0px 1px, rgba(255,255,255,0.02) 0px 2px 2px;
     --shadow-elevated: rgba(255,255,255,0.05) 0px 0px 0px 1px, rgba(255,255,255,0.02) 0px 4px 4px, rgba(255,255,255,0.01) 0px 12px 12px -12px;
     --shadow-focus: rgba(0,0,0,0.1) 0px 4px 12px;
+    /* Override primary color for dark mode */
+    --color-primary: #5e6ad2;
+    --color-primary-foreground: #ffffff;
   }
 
   /* Font feature settings for Linear-style Inter */
@@ -104,7 +127,8 @@
   
   /* Selection */
   ::selection {
-    @apply bg-primary/20 text-primary;
+    background: color-mix(in srgb, var(--color-primary) 20%, transparent);
+    color: var(--color-primary);
   }
   
   /* Scrollbar */
@@ -122,7 +146,7 @@
   }
   
   ::-webkit-scrollbar-thumb:hover {
-    @apply bg-muted-foreground/50;
+    background: color-mix(in srgb, var(--color-muted-foreground) 50%, transparent);
   }
   
   /* Focus ring for accessibility */
@@ -170,7 +194,7 @@
     @apply w-full bg-linear-surface dark:border-linear-borderStandard
            text-linear-textPrimary placeholder-linear-textTertiary
            px-3 py-2 rounded-md
-           focus:border-brand-violet focus:ring-2 focus:ring-brand-violet/20
+           focus:border-brand-violet focus:ring-2 focus:ring-brand-violet
            transition-all duration-fast ease-smooth;
   }
   
@@ -179,19 +203,23 @@
   }
   
   .pos-badge-success {
-    @apply pos-badge bg-green-500/20 text-green-400;
+    @apply pos-badge text-green-400;
+    background: color-mix(in srgb, #10b981 20%, transparent);
   }
   
   .pos-badge-warning {
-    @apply pos-badge bg-yellow-500/20 text-yellow-400;
+    @apply pos-badge text-yellow-400;
+    background: color-mix(in srgb, #f59e0b 20%, transparent);
   }
   
   .pos-badge-danger {
-    @apply pos-badge bg-red-500/20 text-red-400;
+    @apply pos-badge text-red-400;
+    background: color-mix(in srgb, #ef4444 20%, transparent);
   }
   
   .pos-badge-info {
-    @apply pos-badge bg-blue-500/20 text-blue-400;
+    @apply pos-badge text-blue-400;
+    background: color-mix(in srgb, #3b82f6 20%, transparent);
   }
 
   /* Vercel-style light mode components (Admin) */
@@ -275,7 +303,10 @@
   }
   
   .btn-primary {
-    @apply btn bg-primary text-primary-foreground hover:bg-primary/90;
+    @apply btn bg-primary text-primary-foreground;
+  }
+  .btn-primary:hover {
+    background: color-mix(in srgb, var(--color-primary) 90%, transparent);
   }
   
   .btn-secondary {
@@ -305,7 +336,7 @@
   .input {
     @apply w-full bg-background border-border text-foreground placeholder:text-muted-foreground
            px-3 py-2 rounded-md
-           focus:border-ring focus:ring-2 focus:ring-ring/20
+           focus:border-ring focus:ring-2 focus:ring-ring
            transition-all duration-fast ease-smooth;
   }
   

@@ -6,6 +6,7 @@ import { useAuthStore } from '@/stores/authStore';
 import { useUIStore } from '@/stores/uiStore';
 import { usePOSCartStore } from '@/stores/posCartStore';
 import { useKeyboardShortcuts, useShortcut } from '@/hooks/use-keyboard-shortcuts';
+import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -87,7 +88,6 @@ function ProductSearch({ onSelect, onScan }: { onSelect: (product: any) => void;
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Cari produk (nama, SKU, barcode)..."
           className="w-full pl-10 pr-4 py-3 text-lg border-border bg-background rounded-lg focus:ring-2 focus:ring-primary focus:border-primary"
-          placeholder="Cari produk (nama, SKU, barcode)..."
           autoComplete="off"
           autoFocus
         />
@@ -108,17 +108,17 @@ function ProductSearch({ onSelect, onScan }: { onSelect: (product: any) => void;
               <div className="flex-1 min-w-0">
                 <p className="font-medium text-lg truncate">{product.name}</p>
                 <p className="text-sm text-muted-foreground">
-                  {product.variants?.[0]?.name ? `${product.variants[0].name} • ` : ''}
+                  {product.variants?.[0]?.name ? product.variants[0].name + ' • ' : ''}
                   {formatCurrency(product.variants?.[0]?.price || product.basePrice)}
                 </p>
-                <p className="text-xs text-muted-foreground truncate">SKU: {product.sku} {product.barcode ? `• Barcode: ${product.barcode}` : ''}</p>
+                <p className="text-xs text-muted-foreground truncate">SKU: {product.sku} {product.barcode ? '• Barcode: ' + product.barcode : ''}</p>
               </div>
               <Badge variant="info" className="text-xs">
                 Stok: {product.totalStock || 0}
               </Badge>
             </button>
-          })}
-        </div>
+          ))}
+        </div>)}
       </div>
     );
   }
@@ -209,9 +209,8 @@ function CartItem({ item, onUpdateQty, onRemove, onDiscount }: { item: any; onUp
               type="number"
               value={discountValue}
               onChange={(e) => setDiscountValue(e.target.value)}
-              placeholder="Masukkan nilai diskon"
-              className="flex-1 px-3 py-2 text-sm border-border bg-background rounded-md focus:ring-2 focus:ring-primary"
               placeholder={discountType === 'PERCENT' ? '0-100' : 'Rp 0'}
+              className="flex-1 px-3 py-2 text-sm border-border bg-background rounded-md focus:ring-2 focus:ring-primary"
             />
             <button
               onClick={() => {
@@ -238,14 +237,15 @@ function CartItem({ item, onUpdateQty, onRemove, onDiscount }: { item: any; onUp
     </div>
   );
 
+}
 function PaymentModal({ isOpen, onClose, total, onPay }: { isOpen: boolean; onClose: () => void; total: number; onPay: (method: string, amount: number) => void }) {
   if (!isOpen) return null;
 
-  const [paidAmount, setPaidAmount] = useState('');
+  const [paidAmount, setPaidAmount] = useState(0);
   const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'QRIS' | 'CARD' | 'TRANSFER' | 'EWALLET' | 'CREDIT' | 'OTHER'>('CASH');
 
   const handlePay = () => {
-    const amount = parseFloat(paidAmount) || 0;
+    const amount = paidAmount;
     if (amount <= 0) return;
     onPay(paymentMethod, amount);
     onClose();
@@ -293,7 +293,7 @@ function PaymentModal({ isOpen, onClose, total, onPay }: { isOpen: boolean; onCl
               <input
                 type="number"
                 value={paidAmount}
-                onChange={(e) => setPaidAmount(e.target.value)}
+                onChange={(e) => setPaidAmount(Number(e.target.value))}
                 className="w-full pl-8 pr-4 py-3 text-xl font-medium border-border bg-background rounded-lg focus:ring-2 focus:ring-primary focus:border-primary"
                 placeholder="0"
                 autoFocus
@@ -307,13 +307,13 @@ function PaymentModal({ isOpen, onClose, total, onPay }: { isOpen: boolean; onCl
             </div>
             <div className="flex justify-between text-lg font-bold">
               <span>Dibayar</span>
-              <span className={parseFloat(paidAmount || '0') >= total ? 'text-green-600' : 'text-foreground'}>
-                Rp {parseFloat(paidAmount || '0').toLocaleString('id-ID')}
+              <span className={paidAmount >= total ? 'text-green-600' : 'text-foreground'}>
+                Rp {paidAmount.toLocaleString('id-ID')}
               </span>
             </div>
             <div className="flex justify-between text-lg font-bold text-green-600">
               <span>Kembalian</span>
-              <span>{formatCurrency(Math.max(0, parseFloat(paidAmount || '0') - total))}</span>
+              <span>{formatCurrency(Math.max(0, paidAmount - total))}</span>
             </div>
           </div>
         </div>
@@ -325,7 +325,7 @@ function PaymentModal({ isOpen, onClose, total, onPay }: { isOpen: boolean; onCl
           <Button 
             className="flex-1 bg-primary text-white" 
             onClick={handlePay}
-            disabled={parseFloat(paidAmount || '0') < total}
+            disabled={paidAmount < total}
           >
             Bayar
           </Button>
@@ -334,11 +334,12 @@ function PaymentModal({ isOpen, onClose, total, onPay }: { isOpen: boolean; onCl
     </div>
   );
 
+}
 export default function POSPage() {
   const router = useRouter();
   const { user, isAuthenticated, isLoading } = useAuthStore();
   const { isPOSMode, togglePOSMode, theme, setTheme } = useUIStore();
-  const { items, getTotal, getChangeAmount, getItemCount, addItem, removeItem, updateQuantity, clearCart, setCustomer, setPaymentMethod, setPaidAmount, setDiscount, setNotes, paymentMethod, paidAmount, discountAmount, notes, getTotal, getChangeAmount, getItemCount } = usePOSCartStore();
+  const { items, getTotal, getChangeAmount, getItemCount, addItem, removeItem, updateQuantity, clearCart, setCustomer, setPaymentMethod, setPaidAmount, setDiscount, setNotes, paymentMethod, paidAmount, discountAmount, notes } = usePOSCartStore();
   const { addToast } = useToast();
   const { isPOSMode: isPOS, togglePOSMode: togglePOS } = useUIStore();
   const { shortcutsEnabled, setShortcutsEnabled } = useUIStore();
@@ -403,7 +404,6 @@ export default function POSPage() {
       discountType: 'NONE',
       taxRate: 0,
       taxAmount: 0,
-      total: variant.price,
     });
   };
 
@@ -434,8 +434,7 @@ export default function POSPage() {
         <Loader2 className="h-12 w-12 animate-spin text-brand-600" />
       </div>
     );
-  }
-
+};
   return (
     <div className="min-h-screen bg-linear-marketing dark:bg-linear-marketing flex flex-col">
       {/* Top Bar */}
@@ -467,9 +466,8 @@ export default function POSPage() {
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 <input
                   type="text"
-                  placeholder="Cari produk (F5)..."
-                  className="pl-10 pr-10 py-2 w-64 text-sm border-border bg-background rounded-lg focus:ring-2 focus:ring-primary"
                   placeholder="Cari produk..."
+                  className="pl-10 pr-10 py-2 w-64 text-sm border-border bg-background rounded-lg focus:ring-2 focus:ring-primary"
                 />
               </div>
               <DropdownMenu>
@@ -698,7 +696,7 @@ export default function POSPage() {
                         <input
                           type="number"
                           value={paidAmount}
-                          onChange={(e) => setPaidAmount(e.target.value)}
+                          onChange={(e) => setPaidAmount(Number(e.target.value))}
                           className="w-full pl-8 pr-4 py-3 text-xl font-bold border-border bg-background rounded-lg focus:ring-2 focus:ring-primary"
                           placeholder="0"
                         />
@@ -718,7 +716,7 @@ export default function POSPage() {
                         variant="posPrimary" 
                         className="flex-1" 
                         onClick={handlePay}
-                        disabled={items.length === 0 || parseFloat(paidAmount) < getTotal()}
+                        disabled={items.length === 0 || paidAmount < getTotal()}
                       >
                         <CheckCircle2 className="mr-2 h-4 w-4" />
                         Bayar
@@ -774,6 +772,4 @@ export default function POSPage() {
         {/* Toast notifications would go here */}
       </div>
     );
-  }
-
-export default POSPage;
+};

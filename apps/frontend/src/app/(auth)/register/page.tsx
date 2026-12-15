@@ -2,18 +2,19 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useAuth } from '@/hooks/useAuth';
+import Link from 'next/link';
+import { api } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { cn, formatCurrency } from '@/lib/utils';
-import { Loader2, AlertCircle, CheckCircle2, Building2, Mail, Lock, User, Phone } from 'lucide-react';
+import { Loader2, AlertCircle, CheckCircle2, Building2, Mail, Lock, User, Phone, Eye, EyeOff } from 'lucide-react';
 
 export default function RegisterPage() {
   const router = useRouter();
-  const { register, isLoading } = useAuth();
+  const [isLoading, setIsLoading] = useState(false);
   const [formData, setFormData] = useState({
     name: '',
     email: '',
@@ -53,23 +54,25 @@ export default function RegisterPage() {
       return;
     }
 
+    setIsLoading(true);
     try {
-      await register({
+      await api.register({
         email: formData.email,
         password: formData.password,
         fullName: formData.name,
-        phone: formData.phone,
+        ownerPhone: formData.phone,
         tenantSlug: formData.tenantSlug,
         ownerName: formData.name,
         ownerEmail: formData.email,
         ownerPassword: formData.password,
-        ownerPhone: formData.phone,
         outletName: formData.outletName,
       });
       setSuccess('Registrasi berhasil! Mengalihkan ke login...');
       setTimeout(() => router.push('/login'), 2000);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Registrasi gagal');
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -271,4 +274,3 @@ export default function RegisterPage() {
   );
 }
 
-export default RegisterPage;

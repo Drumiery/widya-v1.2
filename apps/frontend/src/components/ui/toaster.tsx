@@ -60,8 +60,8 @@ function Toast({ type, message, onClose, duration = 5000 }: { type: string; mess
 
   return (
     <div
-      className="pointer-events-auto flex items-center gap-3 px-4 py-3 rounded-lg shadow-lg border min-w-[300px] max-w-md animate-in slide-in-from-right duration-200"
       className={
+        'pointer-events-auto flex items-center gap-3 px-4 py-3 rounded-lg shadow-lg border min-w-[300px] max-w-md animate-in slide-in-from-right duration-200 ' +
         'bg-white dark:bg-gray-800 border-border shadow-lg ' +
         ({
           success: 'border-l-4 border-green-500',

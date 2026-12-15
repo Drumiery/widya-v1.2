@@ -7,6 +7,8 @@ import { useUIStore } from '@/stores/uiStore';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { cn, formatCurrency } from '@/lib/utils';
 import { 
@@ -31,7 +33,8 @@ import {
   ChevronDown,
   ChevronRight,
   RefreshCw,
-  Loader2
+  Loader2,
+  Building2
 } from 'lucide-react';
 
 const STAT_CARDS = [
@@ -626,4 +629,3 @@ export default function AdminDashboard() {
   );
 }
 
-export default AdminDashboard;

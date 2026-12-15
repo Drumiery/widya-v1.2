@@ -13,7 +13,6 @@ const Label = React.forwardRef<HTMLLabelElement, React.LabelHTMLAttributes<HTMLL
         className
       )}
       {...props}
-      ref={ref}
     />
   )
 );

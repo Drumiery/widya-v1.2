@@ -4,7 +4,7 @@ import { createContext, useContext, useState, useEffect, ReactNode } from 'react
 
 interface KeyboardShortcut {
   key: string;
-  description: string;
+  description?: string;
   action: () => void;
   global?: boolean;
   preventDefault?: boolean;
@@ -100,7 +100,7 @@ export function useShortcut(key: string, action: () => void, options: { global?:
   const { registerShortcut, unregisterShortcut } = useKeyboardShortcuts();
   
   useEffect(() => {
-    const unregister = registerShortcut({ key, action, ...options });
+    const unregister = registerShortcut({ key, action, description: '', ...options });
     return unregister;
   }, [key, action, options.global, options.preventDefault]);
 }

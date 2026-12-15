@@ -70,6 +70,18 @@ export interface Tenant {
   status: 'ACTIVE' | 'SUSPENDED' | 'TRIAL' | 'EXPIRED';
 }
 
+export interface Membership {
+  id: string;
+  userId: string;
+  tenantId: string;
+  tenant: { id: string; name: string; slug: string };
+  roleId: string;
+  role: { name: string; permissions: string[] };
+  outletId?: string;
+  outlet?: { id: string; name: string; code: string };
+  isDefault: boolean;
+}
+
 export interface Product {
   id: string;
   name: string;
@@ -118,6 +130,19 @@ export interface Stock {
   maxQuantity?: number;
   variant?: Variant;
   outlet?: Outlet;
+}
+
+export interface StockMovement {
+  id: string;
+  stockId: string;
+  type: 'PURCHASE' | 'SALE' | 'RETURN_IN' | 'RETURN_OUT' | 'ADJUSTMENT' | 'TRANSFER_IN' | 'TRANSFER_OUT' | 'WASTE' | 'OPENING';
+  quantity: number;
+  referenceId?: string;
+  referenceType?: string;
+  notes?: string;
+  createdById: string;
+  createdAt: string;
+  stock?: Stock;
 }
 
 export interface Transaction {
@@ -178,6 +203,28 @@ export interface Customer {
   totalSpent: number;
   creditLimit: number;
   currentDebt: number;
+}
+
+export interface CustomerDebt {
+  id: string;
+  customerId: string;
+  amount: number;
+  remainingAmount: number;
+  description?: string;
+  dueDate?: string;
+  status: 'PENDING' | 'PARTIAL' | 'PAID' | 'OVERDUE' | 'CANCELLED';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DebtPayment {
+  id: string;
+  debtId: string;
+  amount: number;
+  method: 'CASH' | 'QRIS' | 'CARD' | 'TRANSFER' | 'EWALLET' | 'CREDIT' | 'OTHER';
+  reference?: string;
+  notes?: string;
+  createdAt: string;
 }
 
 export interface Session {
@@ -926,7 +973,7 @@ export function useAuth() {
 }
 
 // Generic hooks
-export function useApiQuery<T>(key: string[], fn: () => Promise<T>, options?: { enabled?: boolean }) {
+export function useApiQuery<T>(key: unknown[], fn: () => Promise<T>, options: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: key,
     queryFn: fn,
@@ -953,15 +1000,15 @@ export function useApiMutation<TData, TVariables>(mutationFn: (vars: TVariables)
 
 // Specific hooks
 export function useProducts(params?: { page?: number; limit?: number; search?: string; categoryId?: string }) {
-  return useApiQuery(['products', params], () => api.getProducts(params));
+  return useApiQuery(['products', params] as const, () => api.getProducts(params));
 }
 
 export function useProduct(id: string) {
-  return useApiQuery(['product', id], () => api.getProduct(id), { enabled: !!id });
+  return useApiQuery(['product', id] as const, () => api.getProduct(id), { enabled: !!id });
 }
 
 export function useCategories(params?: { page?: number; limit?: number; search?: string }) {
-  return useApiQuery(['categories', params], () => api.getCategories(params));
+  return useApiQuery(['categories', params] as const, () => api.getCategories(params));
 }
 
 export function useStock(params?: { page?: number; limit?: number; search?: string; outletId?: string }) {
@@ -985,7 +1032,7 @@ export function useTransaction(id: string) {
 }
 
 export function useCustomers(params?: { page?: number; limit?: number; search?: string; tier?: string }) {
-  return useApiQuery(['customers', params], () => api.getCustomers(params));
+  return useApiQuery(['customers', params] as const, () => api.getCustomers(params));
 }
 
 export function useCustomer(id: string) {
@@ -1001,7 +1048,7 @@ export function useDebtSummary() {
 }
 
 export function useOutlets(params?: { page?: number; limit?: number; search?: string }) {
-  return useApiQuery(['outlets', params], () => api.getOutlets(params));
+  return useApiQuery(['outlets', params], () => api.getOutlets(params), {});
 }
 
 export function useOutlet(id: string) {
@@ -1013,7 +1060,7 @@ export function useOutletSettings(outletId: string) {
 }
 
 export function useSettings() {
-  return useApiQuery(['settings'], () => api.getSettings());
+  return useApiQuery(['settings'], () => api.getSettings(), {});
 }
 
 export function useTaxSettings() {
@@ -1024,28 +1071,64 @@ export function useReceiptSettings() {
   return useApiQuery(['settings', 'receipt'], () => api.getReceiptSettings());
 }
 
-export function useDailySalesReport(date: string) {
-  return useApiQuery(['reports', 'daily', date], () => api.getDailySalesReport(date), { enabled: !!date });
+export function useDailySalesReport(outletId: string, date: string) {
+  return useQuery<unknown, Error, unknown, readonly [string, string, string, string]>({
+    queryKey: ['reports', 'daily', outletId, date] as const,
+    queryFn: function() { return api.getDailySalesReport(outletId, date); },
+    enabled: !!outletId && !!date,
+    staleTime: 30000,
+    retry: 1,
+  });
 }
 
 export function useSalesReport(params: { startDate: string; endDate: string; outletId?: string }) {
-  return useApiQuery(['reports', 'sales', params], () => api.getSalesReport(params), { enabled: !!params.startDate && !!params.endDate });
+  return useQuery({
+    queryKey: ['reports', 'sales', params],
+    queryFn: function() { return api.getSalesReport(params); },
+    enabled: !!params.startDate && !!params.endDate && !!params.outletId,
+    staleTime: 30000,
+    retry: 1,
+  });
 }
 
 export function useStockReport(outletId?: string) {
-  return useApiQuery(['reports', 'stock', outletId], () => api.getStockReport(outletId));
+  return useQuery({
+    queryKey: ['reports', 'stock', outletId],
+    queryFn: function() { return api.getStockReport(outletId); },
+    enabled: !!outletId,
+    staleTime: 30000,
+    retry: 1,
+  });
 }
 
-export function useCustomerReport(params: { startDate: string; endDate: string }) {
-  return useApiQuery(['reports', 'customers', params], () => api.getCustomerReport(params), { enabled: !!params.startDate && !!params.endDate });
+export function useCustomerReport(params: { startDate: string; endDate: string; outletId?: string }) {
+  return useQuery({
+    queryKey: ['reports', 'customers', params],
+    queryFn: function() { return api.getCustomerReport(params); },
+    enabled: !!params.startDate && !!params.endDate && !!params.outletId,
+    staleTime: 30000,
+    retry: 1,
+  });
 }
 
-export function useTaxReport(params: { startDate: string; endDate: string }) {
-  return useApiQuery(['reports', 'tax', params], () => api.getTaxReport(params), { enabled: !!params.startDate && !!params.endDate });
+export function useTaxReport(params: { startDate: string; endDate: string; outletId?: string }) {
+  return useQuery({
+    queryKey: ['reports', 'tax', params],
+    queryFn: function() { return api.getTaxReport(params); },
+    enabled: !!params.startDate && !!params.endDate && !!params.outletId,
+    staleTime: 30000,
+    retry: 1,
+  });
 }
 
 export function useCashSessionReport(params: { startDate: string; endDate: string; outletId: string }) {
-  return useApiQuery(['reports', 'cash-session', params], () => api.getCashSessionReport(params), { enabled: !!params.startDate && !!params.endDate && !!params.outletId });
+  return useQuery({
+    queryKey: ['reports', 'cash-session', params] as const,
+    queryFn: function() { return api.getCashSessionReport(params.outletId, params); },
+    enabled: !!params.startDate && !!params.endDate && !!params.outletId,
+    staleTime: 30000,
+    retry: 1,
+  });
 }
 
 export function useCreateTransaction() {
