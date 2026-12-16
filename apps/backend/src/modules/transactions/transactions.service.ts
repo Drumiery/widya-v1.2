@@ -108,24 +108,6 @@ export class TransactionsService {
     const paidAmount = payments.reduce((sum: number, p: any) => sum + toNum(p.amount), 0);
     const changeAmount = Math.max(0, paidAmount - total);
 
-    // VALIDATION: Reject if paid amount is less than total (unless credit payment covers the difference)
-    const creditPayments = payments.filter((p: any) => p.method === 'CREDIT');
-    if (creditPayments.length > 1) {
-      throw new BadRequestException('Gunakan satu baris pembayaran CREDIT per transaksi');
-    }
-    const creditAmount = creditPayments.reduce((sum: number, p: any) => sum + toNum(p.amount), 0);
-    const nonCreditPaid = paidAmount - creditAmount;
-
-    if (creditAmount > total) {
-      throw new BadRequestException('Jumlah pembayaran CREDIT tidak boleh melebihi total transaksi');
-    }
-
-    if (nonCreditPaid < total - creditAmount) {
-      throw new BadRequestException(
-        `Total pembayaran (${nonCreditPaid}) kurang dari total transaksi (${total - creditAmount}). Kekurangan: ${total - creditAmount - nonCreditPaid}`,
-      );
-    }
-
     // Validate prices and quantities are positive
     for (const item of items) {
       if (item.quantity <= 0) {
@@ -152,13 +134,35 @@ export class TransactionsService {
       throw new BadRequestException('Pembayaran CREDIT memerlukan customerId');
     }
 
-    // Validate credit payment has dueDate
+    // Validate credit payment has dueDate and positive amount
     for (const payment of payments) {
       if (payment.method === 'CREDIT') {
-        if (!payment.dueDate || Number.isNaN(new Date(payment.dueDate).getTime())) {
-          throw new BadRequestException('Pembayaran CREDIT memerlukan dueDate (jatuh tempo) yang valid');
+        if (!payment.dueDate) {
+          throw new BadRequestException('Pembayaran CREDIT memerlukan dueDate (jatuh tempo)');
+        }
+        if (toNum(payment.amount) <= 0) {
+          throw new BadRequestException('Jumlah pembayaran CREDIT harus lebih dari 0');
         }
       }
+    }
+
+    // VALIDATION: Total credit amount must not exceed total transaction
+    const totalCreditAmount = payments
+      .filter((p: any) => p.method === 'CREDIT')
+      .reduce((sum: number, p: any) => sum + toNum(p.amount), 0);
+
+    if (totalCreditAmount > total) {
+      throw new BadRequestException(
+        `Total pembayaran CREDIT (${totalCreditAmount}) tidak boleh melebihi total transaksi (${total})`,
+      );
+    }
+
+    // VALIDATION: Total payment (cash + credit + others) must equal total transaction
+    // Allow small rounding differences (1 rupiah)
+    if (Math.abs(paidAmount - total) > 1) {
+      throw new BadRequestException(
+        `Total pembayaran (${paidAmount}) harus sama dengan total transaksi (${total}). Selisih: ${Math.abs(paidAmount - total)}`,
+      );
     }
 
     // Generate receipt number
@@ -259,20 +263,22 @@ export class TransactionsService {
         });
       }
 
-      // If customer has credit payment, create one debt for the full credit amount.
-      const creditPayment = payments.find((p: any) => p.method === 'CREDIT');
-      if (creditPayment && customerId) {
-        const dueDate = new Date(creditPayment.dueDate);
-        await tx.customerDebt.create({
-          data: {
-            tenantId,
-            customerId,
-            transactionId: transaction.id,
-            amount: creditAmount,
-            remaining: creditAmount,
-            dueDate,
-          },
-        });
+      // If customer has credit payment, create debt for each credit payment
+      const creditPayments = payments.filter((p: any) => p.method === 'CREDIT');
+      if (creditPayments.length > 0 && customerId) {
+        for (const creditPayment of creditPayments) {
+          const dueDate = creditPayment.dueDate ? new Date(creditPayment.dueDate) : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+          await tx.customerDebt.create({
+            data: {
+              tenantId,
+              customerId,
+              transactionId: transaction.id,
+              amount: toNum(creditPayment.amount),
+              remaining: toNum(creditPayment.amount),
+              dueDate,
+            },
+          });
+        }
       }
 
       // Return transaction with items and payments
@@ -303,7 +309,7 @@ export class TransactionsService {
       ];
     }
 
-    const result = await Promise.all([
+    const [data, total] = await Promise.all([
       this.prisma.transaction.findMany({
         where,
         orderBy: buildPrismaOrderBy({ sort, order, page: 1, limit: 20, search: '' }),
@@ -320,8 +326,6 @@ export class TransactionsService {
       this.prisma.transaction.count({ where }),
     ]);
 
-    const data = result[0];
-    const total = result[1];
     return paginate(data, total, { page, limit, sort, order, search: '' });
   }
 
@@ -401,9 +405,11 @@ export class TransactionsService {
     }, []);
 
     return this.prisma.$transaction(async (tx) => {
-      // Serialize refunds for this original transaction. Without a row lock,
-      // concurrent requests can both read the same refunded quantity and over-refund.
-      await tx.$queryRaw`SELECT id FROM "Transaction" WHERE id = ${id} AND "tenantId" = ${tenantId} FOR UPDATE`;
+      // CONCURRENCY CONTROL: Acquire advisory lock to prevent concurrent refunds on same transaction
+      // Use single query with hashtextextended + pg_advisory_xact_lock
+      await tx.$queryRaw`
+        SELECT pg_advisory_xact_lock(hashtextextended(${originalTransaction.id}::text, 0))
+      `;
 
       let refundTotal = 0;
 
@@ -646,7 +652,7 @@ export class TransactionsService {
 
     const where = { tenantId, outletId, createdAt: { gte: start, lte: end }, status: 'COMPLETED' as TransactionStatus };
 
-    const result = await Promise.all([
+    const [transactions, stats] = await Promise.all([
       this.prisma.transaction.findMany({
         where,
         include: { payments: true, items: true, customer: true },
@@ -657,8 +663,6 @@ export class TransactionsService {
         _count: true,
       }),
     ]);
-    const transactions = result[0];
-    const stats = result[1];
 
     const paymentBreakdown = transactions.reduce((acc, t) => {
       for (const p of t.payments) {
@@ -707,7 +711,7 @@ export class TransactionsService {
     const where: any = { tenantId, createdAt: { gte: start, lte: end }, status: 'COMPLETED' as TransactionStatus };
     if (outletId) where.outletId = outletId;
 
-    const result = await Promise.all([
+    const [transactions, stats] = await Promise.all([
       this.prisma.transaction.findMany({
         where,
         include: { payments: true, items: true, customer: true, outlet: true, user: true },
@@ -718,8 +722,6 @@ export class TransactionsService {
         _count: true,
       }),
     ]);
-    const transactions = result[0];
-    const stats = result[1];
 
     const paymentBreakdown = transactions.reduce((acc, t) => {
       for (const p of t.payments) {
@@ -765,7 +767,7 @@ export class TransactionsService {
     const where: any = { tenantId };
     if (outletId) where.outletId = outletId;
 
-    const result = await Promise.all([
+    const [summary, lowStockItems, outOfStockItems, recentMovements] = await Promise.all([
       this.prisma.stock.aggregate({
         where,
         _sum: { quantity: true },
@@ -788,10 +790,6 @@ export class TransactionsService {
         include: { variant: { include: { product: true } }, outlet: true, user: { select: { fullName: true } } },
       }),
     ]);
-    const summary = result[0];
-    const lowStockItems = result[1];
-    const outOfStockItems = result[2];
-    const recentMovements = result[3];
 
     return {
       summary: {
@@ -819,8 +817,8 @@ export class TransactionsService {
         variantId: m.variantId,
         type: m.type,
         quantity: toNum(m.quantity),
-        previousQty: 0,
-        newQty: 0,
+        previousQty: toNum(m.previousQty),
+        newQty: toNum(m.newQty),
         reference: m.reference,
         createdAt: m.createdAt,
         outlet: { name: m.outlet?.name || '', code: m.outlet?.code || '' },

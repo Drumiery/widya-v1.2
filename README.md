@@ -265,7 +265,7 @@ GET    /api/reports/tax
 
 ```env
 # Database (Docker Compose - use service names)
-DATABASE_URL=postgresql://postgres:your-secure-password@postgres:5432/widya?schema=public
+DATABASE_URL=postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-widya}?schema=public
 POSTGRES_USER=postgres
 POSTGRES_PASSWORD=your-secure-postgres-password
 POSTGRES_DB=widya

@@ -140,23 +140,28 @@ export class CustomersService {
   }
 
   async payDebt(tenantId: string, customerId: string, debtId: string, dto: PayDebtDto, userId: string) {
-    const debt = await this.prisma.customerDebt.findFirst({
-      where: { id: debtId, tenantId, customerId },
-    });
+    return this.prisma.$transaction(async (tx) => {
+      // Lock the debt row with FOR UPDATE to prevent race conditions
+      const debtRows = await tx.$queryRaw`
+        SELECT * FROM "CustomerDebt"
+        WHERE id = ${debtId} AND "tenantId" = ${tenantId} AND "customerId" = ${customerId}
+        FOR UPDATE
+      `;
+      const debt = debtRows[0];
+      if (!debt) throw new NotFoundException('Hutang tidak ditemukan');
+      if (debt.status === 'PAID') throw new BadRequestException('Hutang sudah lunas');
+      if (dto.amount > Number(debt.remaining)) throw new BadRequestException('Jumlah pembayaran melebihi sisa hutang');
 
-    if (!debt) throw new NotFoundException('Hutang tidak ditemukan');
-    if (debt.status === 'PAID') throw new BadRequestException('Hutang sudah lunas');
-    if (dto.amount > Number(debt.remaining)) throw new BadRequestException('Jumlah pembayaran melebihi sisa hutang');
+      const newRemaining = Number(debt.remaining) - dto.amount;
+      const newStatus = newRemaining <= 0 ? 'PAID' : newRemaining < Number(debt.amount) ? 'PARTIAL' : 'UNPAID';
 
-    const newRemaining = Number(debt.remaining) - dto.amount;
-    const newStatus = newRemaining <= 0 ? 'PAID' : newRemaining < Number(debt.amount) ? 'PARTIAL' : 'UNPAID';
-
-    const [updatedDebt, payment] = await this.prisma.$transaction([
-      this.prisma.customerDebt.update({
+      // Sequential operations to ensure consistency
+      const updatedDebt = await tx.customerDebt.update({
         where: { id: debtId },
         data: { remaining: newRemaining, status: newStatus, paidAt: newStatus === 'PAID' ? new Date() : null },
-      }),
-      this.prisma.debtPayment.create({
+      });
+
+      const payment = await tx.debtPayment.create({
         data: {
           debtId,
           amount: dto.amount,
@@ -165,16 +170,16 @@ export class CustomersService {
           notes: dto.notes,
           userId,
         },
-      }),
-    ]);
+      });
 
-    // Update customer total debt
-    await this.prisma.customer.update({
-      where: { id: customerId },
-      data: { currentDebt: { decrement: dto.amount } },
+      // Update customer total debt
+      await tx.customer.update({
+        where: { id: customerId },
+        data: { currentDebt: { decrement: dto.amount } },
+      });
+
+      return { debt: updatedDebt, payment };
     });
-
-    return { debt: updatedDebt, payment };
   }
 
   async getDebtSummary(tenantId: string) {
