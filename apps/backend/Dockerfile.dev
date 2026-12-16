@@ -24,10 +24,11 @@ COPY prisma /app/prisma/
 # Generate Prisma client
 RUN npx prisma generate --schema /app/prisma/schema.prisma
 
-# Copy source code (needed for ts-node)
+# Copy source code
 COPY . /app/
 
 EXPOSE 3001
 
-# Run with ts-node for development (hot reload via volume mount)
-CMD ["sh", "-c", "npx prisma migrate deploy --schema /app/prisma/schema.prisma && npx ts-node -r tsconfig-paths/register src/main.ts"]
+# Run with ts-node-dev for hot reload in development
+# Migrations should be run separately via: docker-compose exec backend npx prisma migrate dev
+CMD ["npx", "ts-node-dev", "--respawn", "--transpile-only", "-r", "tsconfig-paths/register", "src/main.ts"]

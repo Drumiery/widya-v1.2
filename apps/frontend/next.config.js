@@ -2,7 +2,12 @@
 const nextConfig = {
   output: 'standalone',
   eslint: {
-    ignoreDuringBuilds: true,
+    // Warning only in development, fail in production
+    ignoreDuringBuilds: process.env.NODE_ENV === 'development',
+  },
+  typescript: {
+    // Warning only in development, fail in production
+    ignoreBuildErrors: process.env.NODE_ENV === 'development',
   },
   reactStrictMode: true,
   experimental: {
@@ -42,7 +47,7 @@ const nextConfig = {
     return [
       {
         source: '/api/:path*',
-        destination: `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001'}/api/:path*`,
+        destination: `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3002'}/api/:path*`,
       },
     ];
   },

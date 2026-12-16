@@ -21,7 +21,7 @@ RUN npm ci
 COPY . .
 
 # Build for development (type-check only)
-RUN npm run type-check --workspace=@widya/frontend || true
+RUN npm run type-check --workspace=@widya/frontend
 
 EXPOSE 3000
 

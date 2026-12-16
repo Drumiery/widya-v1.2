@@ -95,6 +95,38 @@ export class TransactionsService {
     const paidAmount = payments.reduce((sum: number, p: any) => sum + toNum(p.amount), 0);
     const changeAmount = Math.max(0, paidAmount - total);
 
+    // VALIDATION: Reject if paid amount is less than total (unless credit payment covers the difference)
+    const creditAmount = payments
+      .filter((p: any) => p.method === 'CREDIT')
+      .reduce((sum: number, p: any) => sum + toNum(p.amount), 0);
+    const nonCreditPaid = paidAmount - creditAmount;
+
+    if (nonCreditPaid < total - creditAmount) {
+      throw new BadRequestException(
+        `Total pembayaran (${nonCreditPaid}) kurang dari total transaksi (${total - creditAmount}). Kekurangan: ${total - creditAmount - nonCreditPaid}`,
+      );
+    }
+
+    // Validate prices and quantities are positive
+    for (const item of items) {
+      if (item.quantity <= 0) {
+        throw new BadRequestException(`Quantity harus lebih dari 0 untuk item ${item.variantId}`);
+      }
+      if (item.price !== undefined && item.price < 0) {
+        throw new BadRequestException(`Harga tidak boleh negatif untuk item ${item.variantId}`);
+      }
+      if (item.discount !== undefined && item.discount < 0) {
+        throw new BadRequestException(`Diskon tidak boleh negatif untuk item ${item.variantId}`);
+      }
+    }
+
+    // Validate payment amounts are positive
+    for (const payment of payments) {
+      if (toNum(payment.amount) <= 0) {
+        throw new BadRequestException(`Jumlah pembayaran harus lebih dari 0`);
+      }
+    }
+
     // Generate receipt number
     const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
     const randomSuffix = Math.random().toString(36).substring(2, 6).toUpperCase();
@@ -330,6 +362,28 @@ export class TransactionsService {
         const originalItem = originalTransaction.items.find((i) => i.id === item.id);
         if (!originalItem) throw new BadRequestException(`Item ${item.id} tidak ditemukan`);
 
+        // Check how much of this item has already been refunded
+        const existingRefunds = await tx.transactionItem.findMany({
+          where: {
+            transaction: {
+              type: 'RETURN',
+              tenantId,
+              status: { in: ['COMPLETED', 'PARTIAL_REFUND'] },
+              notes: { contains: originalTransaction.receiptNumber },
+            },
+            variantId: originalItem.variantId,
+          },
+        });
+
+        const alreadyRefundedQty = existingRefunds.reduce((sum, ri) => sum + toNum(ri.quantity), 0);
+        const availableForRefund = toNum(originalItem.quantity) - alreadyRefundedQty;
+
+        if (toNum(item.quantity) > availableForRefund) {
+          throw new BadRequestException(
+            `Tidak bisa refund ${item.quantity} unit. Hanya ${availableForRefund} unit yang tersedia untuk di-refund (sudah di-refund: ${alreadyRefundedQty})`,
+          );
+        }
+
         const itemPrice = toNum(originalItem.price);
         const itemDiscount = toNum(originalItem.discount || 0);
         const itemTotal = toNum(originalItem.total || 1);
@@ -347,9 +401,11 @@ export class TransactionsService {
           });
         }
 
-        // Create stock movement - use explicit Number() cast on the field
+        // Create stock movement - calculate correct previous/new quantities
         const stockQty = Number(stockRecord?.quantity ?? 0);
         const prevQty = stockQty - toNum(item.quantity);
+        const newQty = stockQty;
+
         await tx.stockMovement.create({
           data: {
             tenantId,
@@ -358,7 +414,7 @@ export class TransactionsService {
             type: 'RETURN_IN' as StockMovementType,
             quantity: item.quantity,
             previousQty: prevQty,
-            newQty: stockQty,
+            newQty: newQty,
             reference: `REFUND-${originalTransaction.receiptNumber}`,
             notes: `Refund ${originalTransaction.receiptNumber}`,
             userId,

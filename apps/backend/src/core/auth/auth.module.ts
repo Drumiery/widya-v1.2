@@ -9,6 +9,7 @@ import { JwtStrategy } from './strategies/jwt.strategy';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { TenantGuard } from '../../common/guards/tenant.guard';
+import { TenantContextGuard } from '../../common/guards/tenant-context.guard';
 
 @Module({
   imports: [
@@ -33,6 +34,7 @@ import { TenantGuard } from '../../common/guards/tenant.guard';
     JwtAuthGuard,
     RolesGuard,
     TenantGuard,
+    TenantContextGuard,
   ],
   exports: [
     AuthService,
@@ -41,6 +43,7 @@ import { TenantGuard } from '../../common/guards/tenant.guard';
     JwtAuthGuard,
     RolesGuard,
     TenantGuard,
+    TenantContextGuard,
   ],
 })
 export class AuthModule {}

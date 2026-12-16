@@ -20,7 +20,7 @@ import { ReportsModule } from './modules/reports/reports.module';
 
 import configuration from './config/configuration';
 import { validationSchema } from './config/validation';
-import { TenantMiddleware } from './common/middleware/tenant.middleware';
+import { TenantContextGuard } from './common/guards/tenant-context.guard';
 
 @Module({
   imports: [
@@ -38,13 +38,11 @@ import { TenantMiddleware } from './common/middleware/tenant.middleware';
         throttlers: [
           {
             ttl: config.get<number>('RATE_LIMIT_WINDOW_MS') || 60000,
-            // Higher limit for development to avoid lockouts
             limit: process.env.NODE_ENV === 'development'
               ? 10000
               : config.get<number>('RATE_LIMIT_MAX_REQUESTS') || 100,
           },
         ],
-        // Disable throttling in development
         skip: () => process.env.NODE_ENV === 'development',
       }),
     }),
@@ -67,10 +65,14 @@ import { TenantMiddleware } from './common/middleware/tenant.middleware';
       provide: APP_GUARD,
       useClass: ThrottlerGuard,
     },
+    {
+      provide: APP_GUARD,
+      useClass: TenantContextGuard,
+    },
   ],
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
-    consumer.apply(TenantMiddleware).forRoutes('*');
+    // TenantMiddleware removed - tenant resolution now happens in TenantContextGuard after JWT auth
   }
 }

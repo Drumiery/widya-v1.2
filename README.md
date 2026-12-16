@@ -124,52 +124,99 @@ widya-v1.2/
 ## 🚀 Quick Start
 
 ### Prerequisites
-- Node.js 20+
-- PostgreSQL 16+
-- Redis 7+
-- Docker (optional)
+- **Docker Desktop for Windows** (with WSL2 backend enabled)
+- **WSL2** (Windows Subsystem for Linux 2) - Ubuntu 22.04+ recommended
+- **Git** for Windows
 
-### Development Setup
+> **Note:** Widya v1.2 is designed to run entirely in Docker containers. No local Node.js, PostgreSQL, or Redis installation required.
+
+### Installation (Docker Desktop Windows + WSL2)
 
 ```bash
-# 1. Clone repository
+# 1. Open WSL2 terminal (Ubuntu)
+#    - From Start Menu: "Ubuntu"
+#    - Or from PowerShell: `wsl -d Ubuntu`
+
+# 2. Clone repository inside WSL2 filesystem (NOT /mnt/c/ - use ~/ for performance)
+cd ~
 git clone https://github.com/Drumiery/widya-v1.2.git
 cd widya-v1.2
 
-# 2. Install dependencies
-npm install
+# 3. Create environment file from example
+cp .env.example .env.local
 
-# 3. Setup environment
-cp .env.example .env
-# Edit .env with your database credentials
+# 4. Generate secure JWT secrets (run in WSL2 terminal)
+openssl rand -base64 32  # copy output to JWT_SECRET
+openssl rand -base64 32  # copy output to JWT_REFRESH_SECRET
 
-# 4. Start with Docker (recommended)
+# 5. Edit .env.local with your secrets
+#    - Use a terminal editor: nano .env.local
+#    - Or: code .env.local (if VS Code with WSL extension installed)
+#    - Fill in: JWT_SECRET, JWT_REFRESH_SECRET, POSTGRES_PASSWORD
+
+# 6. Start all services with Docker Compose
 docker-compose up -d
 
-# 5. Run migrations & seed
-cd apps/backend
-npm run db:migrate
-npm run db:seed
+# 7. Wait for services to be healthy (check with: docker-compose ps)
+#    Expected: postgres, redis, backend, frontend all showing "healthy" or "Up"
 
-# 6. Start development server
-npm run start:dev
+# 8. Run database migrations (inside backend container)
+docker-compose exec backend npx prisma migrate dev --schema=/app/prisma/schema.prisma --name init
+
+# 9. Seed demo data (optional, for development)
+docker-compose exec backend npx prisma db seed --schema=/app/prisma/schema.prisma
+
+# 10. Access the application:
+#     - Frontend (Next.js): http://localhost:3000
+#     - Backend API: http://localhost:3002
+#     - Swagger Docs: http://localhost:3002/api/docs
 ```
 
 ### Access Points
 
-| Service | URL |
-|---------|-----|
-| **API** | http://localhost:3002 |
-| **Swagger Docs** | http://localhost:3002/api/docs |
-| **PostgreSQL** | localhost:5433 |
-| **Redis** | localhost:6380 |
+| Service | URL | Port Mapping |
+|---------|-----|--------------|
+| **Frontend (Next.js)** | http://localhost:3000 | 3000:3000 |
+| **Backend API** | http://localhost:3002 | 3002:3001 |
+| **Swagger Docs** | http://localhost:3002/api/docs | - |
+| **PostgreSQL** | localhost:5433 | 5433:5432 |
+| **Redis** | localhost:6380 | 6380:6379 |
 
-### Demo Credentials
+### Demo Credentials (after seeding)
+
 | Role | Email | Password |
 |------|-------|----------|
 | Super Admin | superadmin@widya.app | SuperAdmin123! |
 | Owner | owner@demo.widya.app | Owner123! |
 | Kasir | kasir1@demo.widya.app | Cashier123! |
+
+### Common Docker Commands
+
+```bash
+# View logs
+docker-compose logs -f backend
+docker-compose logs -f frontend
+
+# Check service status
+docker-compose ps
+
+# Restart a service
+docker-compose restart backend
+
+# Rebuild after code changes
+docker-compose build --no-cache backend
+
+# Stop all services
+docker-compose down
+
+# Stop and remove volumes (⚠️ deletes database!)
+docker-compose down -v
+
+# Run Prisma commands inside backend container
+docker-compose exec backend npx prisma migrate dev
+docker-compose exec backend npx prisma studio
+docker-compose exec backend npx prisma db seed
+```
 
 ---
 
@@ -178,6 +225,7 @@ npm run start:dev
 Swagger UI available at: `http://localhost:3002/api/docs`
 
 ### Key Endpoints
+
 ```
 POST   /api/auth/login
 POST   /api/auth/refresh
@@ -213,26 +261,50 @@ GET    /api/reports/tax
 
 ## 🔧 Configuration
 
-### Environment Variables (`.env`)
+### Environment Variables (`.env.local`)
+
 ```env
 # Database
-DATABASE_URL="postgresql://postgres:postgres123@localhost:5433/widya?schema=public"
+DATABASE_URL=postgresql://postgres:your-secure-password@localhost:5433/widya?schema=public
+POSTGRES_USER=postgres
+POSTGRES_PASSWORD=your-secure-postgres-password
+POSTGRES_DB=widya
 
 # Redis
-REDIS_URL="redis://localhost:6380"
+REDIS_URL=redis://localhost:6380
 
 # JWT (generate with: openssl rand -base64 32)
-JWT_SECRET="your-super-secret-jwt-key-min-32-chars"
-JWT_REFRESH_SECRET="your-super-secret-refresh-key-min-32-chars"
+# MUST be at least 32 characters - NO DEFAULT FALLBACKS
+JWT_SECRET=your-super-secret-jwt-key-min-32-chars
+JWT_REFRESH_SECRET=your-super-secret-refresh-key-min-32-chars
+
+# Token Expiry
+JWT_ACCESS_EXPIRES_IN=15m
+JWT_REFRESH_EXPIRES_IN=7d
 
 # App
 PORT=3001
 NODE_ENV=development
 FRONTEND_URL=http://localhost:3000
+BASE_DOMAIN=widya.app
+API_PREFIX=api
+API_VERSION=v1
+
+# CORS
+CORS_ORIGIN=http://localhost:3000
+CORS_CREDENTIALS=true
 
 # Rate Limiting
-RATE_LIMIT_WINDOW_MS=900000
-RATE_LIMIT_MAX_REQUESTS=100
+RATE_LIMIT_WINDOW_MS=60000
+RATE_LIMIT_MAX_REQUESTS=10000
+RATE_LIMIT_LOGIN_MAX=5
+
+# Multi-Tenancy
+DEFAULT_TENANT_SLUG=demo
+TENANT_SUBDOMAIN_ENABLED=true
+
+# Frontend (Next.js)
+NEXT_PUBLIC_API_URL=http://localhost:3002
 ```
 
 ---
@@ -240,6 +312,7 @@ RATE_LIMIT_MAX_REQUESTS=100
 ## 🐳 Docker Deployment
 
 ### Development
+
 ```bash
 # Start all services
 docker-compose up -d
@@ -255,6 +328,7 @@ docker-compose build --no-cache backend
 ```
 
 ### Production
+
 ```bash
 # Build images
 docker-compose -f docker-compose.prod.yml build
@@ -264,6 +338,7 @@ docker-compose -f docker-compose.prod.yml up -d
 ```
 
 ### Kubernetes (Helm)
+
 ```bash
 helm repo add widya https://charts.widya.app
 helm install widya widya/widya \
@@ -318,6 +393,7 @@ npm run test:e2e
 4. Open Pull Request
 
 ### Commit Convention
+
 We follow [Conventional Commits](https://www.conventionalcommits.org/):
 - `feat:` - New feature
 - `fix:` - Bug fix
