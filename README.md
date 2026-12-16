@@ -105,7 +105,7 @@ widya-v1.2/
 │   │   │   ├── config/        # Configuration
 │   │   │   └── prisma/        # Database
 │   │   └── prisma/            # Schema & migrations
-│   └── frontend/          # Next.js 14 (coming soon)
+│   └── frontend/          # Next.js 14
 ├── packages/              # Shared packages
 │   ├── shared-types/
 │   ├── shared-utils/
@@ -161,7 +161,7 @@ docker-compose up -d
 #    Expected: postgres, redis, backend, frontend all showing "healthy" or "Up"
 
 # 8. Run database migrations (inside backend container)
-docker-compose exec backend npx prisma migrate dev --schema=/app/prisma/schema.prisma --name init
+docker-compose exec backend npx prisma migrate deploy --schema=/app/prisma/schema.prisma
 
 # 9. Seed demo data (optional, for development)
 docker-compose exec backend npx ts-node --transpile-only -r tsconfig-paths/register /app/prisma/seed.ts
@@ -213,9 +213,9 @@ docker-compose down
 docker-compose down -v
 
 # Run Prisma commands inside backend container
-docker-compose exec backend npx prisma migrate dev
+docker-compose exec backend npx prisma migrate deploy
 docker-compose exec backend npx prisma studio
-docker-compose exec backend npx prisma db seed
+docker-compose exec backend npx ts-node --transpile-only -r tsconfig-paths/register /app/prisma/seed.ts
 ```
 
 ---

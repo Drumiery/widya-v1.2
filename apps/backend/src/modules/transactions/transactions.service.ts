@@ -254,6 +254,7 @@ export class TransactionsService {
       // If customer has credit payment, create debt
       const creditPayment = payments.find((p: any) => p.method === 'CREDIT');
       if (creditPayment && customerId) {
+        const dueDate = creditPayment.dueDate ? new Date(creditPayment.dueDate) : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
         await tx.customerDebt.create({
           data: {
             tenantId,
@@ -261,7 +262,7 @@ export class TransactionsService {
             transactionId: transaction.id,
             amount: toNum(creditPayment.amount),
             remaining: toNum(creditPayment.amount),
-            dueDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+            dueDate,
           },
         });
       }
@@ -427,21 +428,25 @@ export class TransactionsService {
         const itemRefundTotal = itemPrice * toNum(item.quantity) * (1 - itemDiscount / itemTotal);
         refundTotal += itemRefundTotal;
 
-        // Restore stock
+        // Restore stock and create stock movement
         const stockRecord = await tx.stock.findFirst({
           where: { tenantId, variantId: originalItem.variantId, outletId: originalTransaction.outletId },
         });
-        if (stockRecord) {
-          await tx.stock.update({
-            where: { id: stockRecord.id },
-            data: { quantity: { increment: item.quantity } },
-          });
+        if (!stockRecord) {
+          throw new BadRequestException(`Stock tidak ditemukan untuk varian ${originalItem.variantId}`);
         }
 
-        // Create stock movement - calculate correct previous/new quantities
-        const stockQty = Number(stockRecord?.quantity ?? 0);
-        const prevQty = stockQty - toNum(item.quantity);
-        const newQty = stockQty;
+        // Read stock BEFORE increment for previousQty
+        const prevQty = Number(stockRecord.quantity);
+
+        // Increment stock
+        await tx.stock.update({
+          where: { id: stockRecord.id },
+          data: { quantity: { increment: item.quantity } },
+        });
+
+        // Read stock AFTER increment for newQty
+        const newQty = prevQty + toNum(item.quantity);
 
         await tx.stockMovement.create({
           data: {
@@ -521,12 +526,30 @@ export class TransactionsService {
         },
       });
 
-      // Update original transaction status
-      const isFullRefund = refundItems.length === originalTransaction.items.length &&
-        refundItems.every((ri) => {
-          const oi = originalTransaction.items.find((oi) => oi.id === ri.id);
-          return oi && ri.quantity === oi.quantity;
-        });
+      // Update original transaction status based on cumulative refunded quantities
+      const allRefundedItems = await tx.transactionItem.findMany({
+        where: {
+          transaction: {
+            type: 'RETURN',
+            tenantId,
+            status: { in: ['COMPLETED', 'PARTIAL_REFUND'] },
+            notes: { contains: originalTransaction.receiptNumber },
+          },
+          originalTransactionItemId: { in: originalTransaction.items.map((i) => i.id) },
+        },
+      });
+
+      // Calculate total refunded quantity per original transaction item
+      const refundedQtyByOriginalItem = allRefundedItems.reduce((acc, ri) => {
+        const key = ri.originalTransactionItemId;
+        acc[key] = (acc[key] || 0) + toNum(ri.quantity);
+        return acc;
+      }, {} as Record<string, number>);
+
+      const isFullRefund = originalTransaction.items.every((oi) => {
+        const refundedQty = refundedQtyByOriginalItem[oi.id] || 0;
+        return refundedQty >= toNum(oi.quantity);
+      });
 
       await tx.transaction.update({
         where: { id: originalTransaction.id },
@@ -555,16 +578,22 @@ export class TransactionsService {
           const stockRecord = await tx.stock.findFirst({
             where: { tenantId, variantId: item.variantId, outletId: transaction.outletId },
           });
-          if (stockRecord) {
-            await tx.stock.update({
-              where: { id: stockRecord.id },
-              data: { quantity: { increment: item.quantity } },
-            });
+          if (!stockRecord) {
+            throw new BadRequestException(`Stock tidak ditemukan untuk varian ${item.variantId}`);
           }
 
-          // Use Number() directly on the field
-          const stockQty = Number(stockRecord?.quantity ?? 0);
-          const prevQty = stockQty - toNum(item.quantity);
+          // Read stock BEFORE increment for previousQty
+          const prevQty = Number(stockRecord.quantity);
+
+          // Increment stock
+          await tx.stock.update({
+            where: { id: stockRecord.id },
+            data: { quantity: { increment: item.quantity } },
+          });
+
+          // Read stock AFTER increment for newQty
+          const newQty = prevQty + toNum(item.quantity);
+
           await tx.stockMovement.create({
             data: {
               tenantId,
@@ -573,7 +602,7 @@ export class TransactionsService {
               type: 'RETURN_IN' as StockMovementType,
               quantity: item.quantity,
               previousQty: prevQty,
-              newQty: stockQty,
+              newQty: newQty,
               reference: `VOID-${transaction.receiptNumber}`,
               notes: `Void ${transaction.receiptNumber}: ${reason}`,
               userId,

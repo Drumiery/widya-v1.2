@@ -51,7 +51,7 @@ export class JwtTenantGuard extends AuthGuard('jwt') implements CanActivate {
     }
 
     // Step 4: Resolve tenant/outlet context based on authenticated user
-    await this.resolveTenantContext(request, user.membership);
+    await this.resolveTenantContext(request, user);
 
     // Step 5: Check decorators for required tenant/outlet
     const requireTenant = this.reflector.getAllAndOverride<boolean>(
@@ -79,9 +79,12 @@ export class JwtTenantGuard extends AuthGuard('jwt') implements CanActivate {
       }
     }
 
-    // Step 7: Validate outlet membership
-    if (request.outlet && request.membership?.outletId) {
-      if (request.membership.outletId !== request.outlet.id) {
+    // Step 7: Validate outlet membership (check against ALL user's memberships)
+    if (request.outlet && user.allMemberships) {
+      const hasOutletAccess = user.allMemberships.some(
+        (m: any) => m.outletId === request.outlet.id,
+      );
+      if (!hasOutletAccess) {
         throw new ForbiddenException('User tidak memiliki akses ke outlet ini');
       }
     }
@@ -98,7 +101,7 @@ export class JwtTenantGuard extends AuthGuard('jwt') implements CanActivate {
 
   private async resolveTenantContext(
     request: any,
-    userMembership: any,
+    user: any,
   ): Promise<void> {
     const tenantIdHeader = request.headers['x-tenant-id'] as string;
     const outletIdHeader = request.headers['x-outlet-id'] as string;
@@ -110,7 +113,10 @@ export class JwtTenantGuard extends AuthGuard('jwt') implements CanActivate {
       subdomain = host.replace(`.${baseDomain}`, '');
     }
 
-    // Determine tenant: header > subdomain > user's membership
+    // Get all active memberships for this tenant
+    const allMemberships = user.allMemberships || [];
+
+    // Determine tenant: header > subdomain > user's default membership
     let tenant = null;
     let tenantSource = '';
 
@@ -120,14 +126,15 @@ export class JwtTenantGuard extends AuthGuard('jwt') implements CanActivate {
     } else if (subdomain) {
       tenant = await this.prisma.tenant.findUnique({ where: { slug: subdomain } });
       tenantSource = 'subdomain';
-    } else if (userMembership?.tenantId) {
-      tenant = await this.prisma.tenant.findUnique({ where: { id: userMembership.tenantId } });
+    } else if (user.membership?.tenantId) {
+      tenant = await this.prisma.tenant.findUnique({ where: { id: user.membership.tenantId } });
       tenantSource = 'membership';
     }
 
     // SECURITY: If tenant was set via header/subdomain, validate user has access to it
-    if (tenant && tenantSource !== 'membership' && userMembership) {
-      if (userMembership.tenantId !== tenant.id) {
+    if (tenant && tenantSource !== 'membership' && allMemberships.length > 0) {
+      const hasTenantAccess = allMemberships.some((m: any) => m.tenantId === tenant.id);
+      if (!hasTenantAccess) {
         // User is trying to access a tenant they don't belong to
         tenant = null;
       }
@@ -142,7 +149,10 @@ export class JwtTenantGuard extends AuthGuard('jwt') implements CanActivate {
       };
     }
 
-    // Determine outlet: header (explicit) > membership.defaultOutlet > tenant's main outlet
+    // Determine outlet:
+    // 1. If outletId header provided, validate against user's memberships
+    // 2. If no header, use default membership's outlet
+    // 3. If no default outlet, use tenant's main outlet
     let outlet = null;
     let outletSource = '';
 
@@ -152,8 +162,11 @@ export class JwtTenantGuard extends AuthGuard('jwt') implements CanActivate {
         where: { id: outletIdHeader },
       });
       if (outletRecord && outletRecord.tenantId === tenant.id) {
-        // SECURITY: Validate user has access to this outlet via membership
-        if (userMembership?.outletId && userMembership.outletId !== outletRecord.id) {
+        // SECURITY: Validate user has access to this outlet via any membership
+        const hasOutletAccess = allMemberships.some(
+          (m: any) => m.outletId === outletRecord.id,
+        );
+        if (!hasOutletAccess) {
           // User doesn't have access to this outlet
           outlet = null;
         } else {
@@ -162,13 +175,12 @@ export class JwtTenantGuard extends AuthGuard('jwt') implements CanActivate {
         }
       } else {
         // Outlet ID provided but not found or doesn't belong to tenant - DO NOT fall back
-        // This prevents user from accessing other outlets by providing fake IDs
         outlet = null;
       }
-    } else if (userMembership?.outletId && tenant) {
+    } else if (user.membership?.outletId && tenant) {
       // No explicit outlet header, use user's default membership outlet
       const outletRecord = await this.prisma.outlet.findUnique({
-        where: { id: userMembership.outletId },
+        where: { id: user.membership.outletId },
       });
       if (outletRecord && outletRecord.tenantId === tenant.id) {
         outlet = outletRecord;
@@ -195,8 +207,13 @@ export class JwtTenantGuard extends AuthGuard('jwt') implements CanActivate {
     }
 
     // Attach membership to request for downstream use
-    if (userMembership) {
-      request.membership = userMembership;
+    if (user.membership) {
+      request.membership = user.membership;
+    }
+
+    // Attach all memberships for outlet validation
+    if (allMemberships.length > 0) {
+      request.allMemberships = allMemberships;
     }
   }
 }

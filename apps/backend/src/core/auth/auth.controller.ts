@@ -18,7 +18,7 @@ import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
-import { CurrentUser, CurrentMembership } from '../../common/decorators';
+import { CurrentUser, CurrentMembership, CurrentAllMemberships } from '../../common/decorators';
 
 @ApiTags('Authentication')
 @Controller('auth')
@@ -154,6 +154,7 @@ export class AuthController {
   async me(
     @CurrentUser() authUser: any,
     @CurrentMembership() membership: any,
+    @CurrentAllMemberships() allMemberships: any,
   ) {
     return {
       success: true,
@@ -169,6 +170,7 @@ export class AuthController {
           createdAt: authUser.createdAt,
         },
         membership,
+        allMemberships,
       },
     };
   }

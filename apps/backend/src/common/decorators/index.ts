@@ -19,6 +19,17 @@ declare global {
           permissions: string[];
         };
       };
+      allMemberships?: Array<{
+        userId: string;
+        tenantId: string;
+        outletId?: string;
+        role?: {
+          name: string;
+          permissions: string[];
+        };
+        isDefault: boolean;
+        outlet?: { id: string; name: string; code: string };
+      }>;
     }
 
     interface Request {
@@ -46,6 +57,17 @@ declare global {
         };
         [key: string]: any;
       };
+      allMemberships?: Array<{
+        userId: string;
+        tenantId: string;
+        outletId?: string;
+        role?: {
+          name: string;
+          permissions: string[];
+        };
+        isDefault: boolean;
+        outlet?: { id: string; name: string; code: string };
+      }>;
     }
   }
 }
@@ -66,6 +88,17 @@ export interface JwtUserPayload {
       permissions: string[];
     };
   };
+  allMemberships?: Array<{
+    userId: string;
+    tenantId: string;
+    outletId?: string;
+    role?: {
+      name: string;
+      permissions: string[];
+    };
+    isDefault: boolean;
+    outlet?: { id: string; name: string; code: string };
+  }>;
 }
 
 export const CurrentUser = createParamDecorator(
@@ -99,6 +132,15 @@ export const CurrentMembership = createParamDecorator(
     const request = ctx.switchToHttp().getRequest<Request>();
     const membership = request.membership;
     return data ? membership?.[data] : membership;
+  },
+);
+
+export const CurrentAllMemberships = createParamDecorator(
+  (data: string | undefined, ctx: ExecutionContext) => {
+    const request = ctx.switchToHttp().getRequest<Request>();
+    // Priority: request.allMemberships (set by JwtTenantGuard) > request.user.allMemberships (from JwtStrategy)
+    const allMemberships = request.allMemberships || request.user?.allMemberships;
+    return data ? allMemberships?.map((m) => m[data]) : allMemberships;
   },
 );
 
