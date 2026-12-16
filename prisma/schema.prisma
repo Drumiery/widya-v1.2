@@ -644,33 +644,38 @@ model Transaction {
 }
 
 model TransactionItem {
-  id            String       @id @default(cuid())
-  tenantId      String
-  transactionId String
-  transaction   Transaction  @relation(fields: [transactionId], references: [id], onDelete: Cascade)
-  productId     String
-  variantId     String?
-  productName   String
-  variantName   String?
-  sku           String
-  barcode       String?
-  unit          String
-  quantity      Decimal      @db.Decimal(12, 3)
-  price         Decimal      @db.Decimal(12, 2)
-  originalPrice Decimal      @db.Decimal(12, 2)
-  discount      Decimal      @default(0) @db.Decimal(12, 2)
-  discountType  DiscountType @default(NONE)
-  taxRate       Decimal      @default(0) @db.Decimal(5, 2)
-  taxAmount     Decimal      @default(0) @db.Decimal(12, 2)
-  total         Decimal      @db.Decimal(12, 2)
-  notes         String?
-  createdAt     DateTime     @default(now())
-  product       Product      @relation(fields: [productId], references: [id])
-  variant       Variant?     @relation(fields: [variantId], references: [id])
+  id                       String          @id @default(cuid())
+  tenantId                 String
+  transactionId            String
+  transaction              Transaction     @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  productId                String
+  variantId                String?
+  productName              String
+  variantName              String?
+  sku                      String
+  barcode                  String?
+  unit                     String
+  quantity                 Decimal         @db.Decimal(12, 3)
+  price                    Decimal         @db.Decimal(12, 2)
+  originalPrice            Decimal         @db.Decimal(12, 2)
+  discount                 Decimal         @default(0) @db.Decimal(12, 2)
+  discountType             DiscountType    @default(NONE)
+  taxRate                  Decimal         @default(0) @db.Decimal(5, 2)
+  taxAmount                Decimal         @default(0) @db.Decimal(12, 2)
+  total                    Decimal         @db.Decimal(12, 2)
+  notes                    String?
+  createdAt                DateTime        @default(now())
+  product                  Product         @relation(fields: [productId], references: [id])
+  variant                  Variant?        @relation(fields: [variantId], references: [id])
+  // For refund tracking: reference to the original transaction item that was refunded
+  originalTransactionItemId String?
+  originalTransactionItem  TransactionItem? @relation("RefundedItems", fields: [originalTransactionItemId], references: [id], onDelete: SetNull)
+  refundedItems            TransactionItem[] @relation("RefundedItems")
 
   @@index([tenantId, transactionId])
   @@index([tenantId, productId])
   @@index([tenantId, variantId])
+  @@index([tenantId, originalTransactionItemId])
 }
 
 model Payment {

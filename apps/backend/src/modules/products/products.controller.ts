@@ -18,14 +18,14 @@ import { CreateVariantDto } from './dto/create-variant.dto';
 import { UpdateVariantDto } from './dto/update-variant.dto';
 import { CreateCategoryDto } from './dto/create-category.dto';
 import { UpdateCategoryDto } from './dto/update-category.dto';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { JwtTenantGuard } from '../../common/guards/jwt-tenant.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles, RequireTenant, CurrentTenant, CurrentUser } from '../../common/decorators';
 import { PaginationParams, getPaginationParams } from '../../common/utils/pagination';
 
 @ApiTags('Products')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtTenantGuard, RolesGuard)
 @Controller('products')
 export class ProductsController {
   constructor(private productsService: ProductsService) {}

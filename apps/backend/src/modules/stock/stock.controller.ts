@@ -14,13 +14,13 @@ import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger'
 import { StockService } from './stock.service';
 import { AdjustStockDto } from './dto/adjust-stock.dto';
 import { TransferStockDto } from './dto/transfer-stock.dto';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { JwtTenantGuard } from '../../common/guards/jwt-tenant.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles, RequireTenant, RequireOutlet } from '../../common/decorators';
 
 @ApiTags('Stock')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtTenantGuard, RolesGuard)
 @Controller('stock')
 export class StockController {
   constructor(private stockService: StockService) {}

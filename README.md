@@ -143,15 +143,15 @@ git clone https://github.com/Drumiery/widya-v1.2.git
 cd widya-v1.2
 
 # 3. Create environment file from example
-cp .env.example .env.local
+cp .env.example .env
 
 # 4. Generate secure JWT secrets (run in WSL2 terminal)
 openssl rand -base64 32  # copy output to JWT_SECRET
 openssl rand -base64 32  # copy output to JWT_REFRESH_SECRET
 
-# 5. Edit .env.local with your secrets
-#    - Use a terminal editor: nano .env.local
-#    - Or: code .env.local (if VS Code with WSL extension installed)
+# 5. Edit .env with your secrets
+#    - Use a terminal editor: nano .env
+#    - Or: code .env (if VS Code with WSL extension installed)
 #    - Fill in: JWT_SECRET, JWT_REFRESH_SECRET, POSTGRES_PASSWORD
 
 # 6. Start all services with Docker Compose
@@ -164,7 +164,7 @@ docker-compose up -d
 docker-compose exec backend npx prisma migrate dev --schema=/app/prisma/schema.prisma --name init
 
 # 9. Seed demo data (optional, for development)
-docker-compose exec backend npx prisma db seed --schema=/app/prisma/schema.prisma
+docker-compose exec backend npx ts-node --transpile-only -r tsconfig-paths/register /app/prisma/seed.ts
 
 # 10. Access the application:
 #     - Frontend (Next.js): http://localhost:3000
@@ -261,17 +261,17 @@ GET    /api/reports/tax
 
 ## 🔧 Configuration
 
-### Environment Variables (`.env.local`)
+### Environment Variables (`.env`)
 
 ```env
-# Database
-DATABASE_URL=postgresql://postgres:your-secure-password@localhost:5433/widya?schema=public
+# Database (Docker Compose - use service names)
+DATABASE_URL=postgresql://postgres:your-secure-password@postgres:5432/widya?schema=public
 POSTGRES_USER=postgres
 POSTGRES_PASSWORD=your-secure-postgres-password
 POSTGRES_DB=widya
 
-# Redis
-REDIS_URL=redis://localhost:6380
+# Redis (Docker Compose - use service names)
+REDIS_URL=redis://redis:6379
 
 # JWT (generate with: openssl rand -base64 32)
 # MUST be at least 32 characters - NO DEFAULT FALLBACKS

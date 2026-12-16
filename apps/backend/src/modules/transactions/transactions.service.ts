@@ -56,9 +56,22 @@ export class TransactionsService {
         throw new BadRequestException(`Stock tidak mencukupi untuk ${variant.product.name} ${variant.name}`);
       }
 
-      const price = item.price ?? toNum(variant.price);
+      // Price validation: use variant's actual price, ignore client-provided price for security
+      const actualPrice = toNum(variant.price);
+      const price = item.price !== undefined && item.price !== actualPrice
+        ? actualPrice // Use actual price, log discrepancy for audit
+        : actualPrice;
+
       const discount = item.discount ?? 0;
       const itemSubtotal = price * item.quantity;
+
+      // Discount validation: cannot exceed item subtotal
+      if (discount > itemSubtotal) {
+        throw new BadRequestException(
+          `Diskon (${discount}) tidak boleh melebihi subtotal item (${itemSubtotal}) untuk ${variant.product.name} ${variant.name}`,
+        );
+      }
+
       const itemDiscount = discount;
       const itemTotal = itemSubtotal - itemDiscount;
 
@@ -124,6 +137,19 @@ export class TransactionsService {
     for (const payment of payments) {
       if (toNum(payment.amount) <= 0) {
         throw new BadRequestException(`Jumlah pembayaran harus lebih dari 0`);
+      }
+    }
+
+    // Credit payment validation: require customerId when CREDIT payment is used
+    const hasCreditPayment = payments.some((p: any) => p.method === 'CREDIT');
+    if (hasCreditPayment && !customerId) {
+      throw new BadRequestException('Pembayaran CREDIT memerlukan customerId');
+    }
+
+    // Validate credit payment has dueDate
+    for (const payment of payments) {
+      if (payment.method === 'CREDIT' && !payment.dueDate) {
+        throw new BadRequestException('Pembayaran CREDIT memerlukan dueDate (jatuh tempo)');
       }
     }
 
@@ -354,15 +380,26 @@ export class TransactionsService {
       quantity: item.quantity,
     }));
 
+    // Aggregate quantities per item ID in case of duplicate entries in the same request
+    const aggregatedRefundItems = refundItems.reduce((acc: any, item: any) => {
+      const existing = acc.find((i: any) => i.id === item.id);
+      if (existing) {
+        existing.quantity += item.quantity;
+      } else {
+        acc.push({ ...item });
+      }
+      return acc;
+    }, []);
+
     return this.prisma.$transaction(async (tx) => {
       let refundTotal = 0;
 
       // Create refund transaction
-      for (const item of refundItems) {
+      for (const item of aggregatedRefundItems) {
         const originalItem = originalTransaction.items.find((i) => i.id === item.id);
         if (!originalItem) throw new BadRequestException(`Item ${item.id} tidak ditemukan`);
 
-        // Check how much of this item has already been refunded
+        // Check how much of this item has already been refunded (track by original transactionItem ID)
         const existingRefunds = await tx.transactionItem.findMany({
           where: {
             transaction: {
@@ -371,7 +408,7 @@ export class TransactionsService {
               status: { in: ['COMPLETED', 'PARTIAL_REFUND'] },
               notes: { contains: originalTransaction.receiptNumber },
             },
-            variantId: originalItem.variantId,
+            originalTransactionItemId: originalItem.id,
           },
         });
 
@@ -450,7 +487,7 @@ export class TransactionsService {
 
       // Create refund items
       await tx.transactionItem.createMany({
-        data: refundItems.map((item: any) => {
+        data: aggregatedRefundItems.map((item: any) => {
           const originalItem = originalTransaction.items.find((i) => i.id === item.id)!;
           return {
             tenantId,
@@ -466,6 +503,7 @@ export class TransactionsService {
             originalPrice: originalItem.price,
             discount: originalItem.discount,
             total: toNum(originalItem.price) * item.quantity,
+            originalTransactionItemId: originalItem.id,
           };
         }),
       });

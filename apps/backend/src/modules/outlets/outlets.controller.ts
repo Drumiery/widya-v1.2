@@ -12,13 +12,13 @@ import {
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 
 import { OutletsService } from './outlets.service';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { JwtTenantGuard } from '../../common/guards/jwt-tenant.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles, RequireTenant, CurrentTenant, CurrentOutlet, CurrentUser } from '../../common/decorators';
 
 @ApiTags('Outlets')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtTenantGuard, RolesGuard)
 @Controller('outlets')
 export class OutletsController {
   constructor(private outletsService: OutletsService) {}

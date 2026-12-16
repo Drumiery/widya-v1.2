@@ -15,13 +15,13 @@ import { CustomersService } from './customers.service';
 import { CreateCustomerDto } from './dto/create-customer.dto';
 import { UpdateCustomerDto } from './dto/update-customer.dto';
 import { PayDebtDto } from './dto/pay-debt.dto';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { JwtTenantGuard } from '../../common/guards/jwt-tenant.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles, RequireTenant, RequireOutlet, CurrentTenant, CurrentOutlet, CurrentUser } from '../../common/decorators';
 
 @ApiTags('Customers')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtTenantGuard, RolesGuard)
 @Controller('customers')
 export class CustomersController {
   constructor(private customersService: CustomersService) {}

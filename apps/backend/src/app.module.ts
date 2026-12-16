@@ -20,7 +20,6 @@ import { ReportsModule } from './modules/reports/reports.module';
 
 import configuration from './config/configuration';
 import { validationSchema } from './config/validation';
-import { TenantContextGuard } from './common/guards/tenant-context.guard';
 
 @Module({
   imports: [
@@ -65,14 +64,10 @@ import { TenantContextGuard } from './common/guards/tenant-context.guard';
       provide: APP_GUARD,
       useClass: ThrottlerGuard,
     },
-    {
-      provide: APP_GUARD,
-      useClass: TenantContextGuard,
-    },
   ],
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
-    // TenantMiddleware removed - tenant resolution now happens in TenantContextGuard after JWT auth
+    // Tenant resolution now happens in JwtTenantGuard after JWT authentication
   }
 }
