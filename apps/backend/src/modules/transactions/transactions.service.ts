@@ -367,6 +367,10 @@ export class TransactionsService {
       }
 
       // Create refund transaction record
+      const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+      const randomSuffix = Math.random().toString(36).substring(2, 6).toUpperCase();
+      const receiptNumber = `RFND-${dateStr}-${randomSuffix}`;
+
       const refundTransaction = await tx.transaction.create({
         data: {
           tenantId,
@@ -375,6 +379,7 @@ export class TransactionsService {
           customerId: originalTransaction.customerId,
           type: 'RETURN' as TransactionType,
           status: 'COMPLETED' as TransactionStatus,
+          receiptNumber,
           subtotal: refundTotal,
           discountAmount: 0,
           taxAmount: 0,
