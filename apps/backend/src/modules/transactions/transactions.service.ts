@@ -110,6 +110,9 @@ export class TransactionsService {
 
     // VALIDATION: Reject if paid amount is less than total (unless credit payment covers the difference)
     const creditPayments = payments.filter((p: any) => p.method === 'CREDIT');
+    if (creditPayments.length > 1) {
+      throw new BadRequestException('Gunakan satu baris pembayaran CREDIT per transaksi');
+    }
     const creditAmount = creditPayments.reduce((sum: number, p: any) => sum + toNum(p.amount), 0);
     const nonCreditPaid = paidAmount - creditAmount;
 
@@ -151,8 +154,10 @@ export class TransactionsService {
 
     // Validate credit payment has dueDate
     for (const payment of payments) {
-      if (payment.method === 'CREDIT' && !payment.dueDate) {
-        throw new BadRequestException('Pembayaran CREDIT memerlukan dueDate (jatuh tempo)');
+      if (payment.method === 'CREDIT') {
+        if (!payment.dueDate || Number.isNaN(new Date(payment.dueDate).getTime())) {
+          throw new BadRequestException('Pembayaran CREDIT memerlukan dueDate (jatuh tempo) yang valid');
+        }
       }
     }
 
