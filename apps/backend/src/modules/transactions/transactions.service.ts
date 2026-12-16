@@ -109,10 +109,13 @@ export class TransactionsService {
     const changeAmount = Math.max(0, paidAmount - total);
 
     // VALIDATION: Reject if paid amount is less than total (unless credit payment covers the difference)
-    const creditAmount = payments
-      .filter((p: any) => p.method === 'CREDIT')
-      .reduce((sum: number, p: any) => sum + toNum(p.amount), 0);
+    const creditPayments = payments.filter((p: any) => p.method === 'CREDIT');
+    const creditAmount = creditPayments.reduce((sum: number, p: any) => sum + toNum(p.amount), 0);
     const nonCreditPaid = paidAmount - creditAmount;
+
+    if (creditAmount > total) {
+      throw new BadRequestException('Jumlah pembayaran CREDIT tidak boleh melebihi total transaksi');
+    }
 
     if (nonCreditPaid < total - creditAmount) {
       throw new BadRequestException(
@@ -251,17 +254,17 @@ export class TransactionsService {
         });
       }
 
-      // If customer has credit payment, create debt
+      // If customer has credit payment, create one debt for the full credit amount.
       const creditPayment = payments.find((p: any) => p.method === 'CREDIT');
       if (creditPayment && customerId) {
-        const dueDate = creditPayment.dueDate ? new Date(creditPayment.dueDate) : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+        const dueDate = new Date(creditPayment.dueDate);
         await tx.customerDebt.create({
           data: {
             tenantId,
             customerId,
             transactionId: transaction.id,
-            amount: toNum(creditPayment.amount),
-            remaining: toNum(creditPayment.amount),
+            amount: creditAmount,
+            remaining: creditAmount,
             dueDate,
           },
         });
@@ -393,6 +396,10 @@ export class TransactionsService {
     }, []);
 
     return this.prisma.$transaction(async (tx) => {
+      // Serialize refunds for this original transaction. Without a row lock,
+      // concurrent requests can both read the same refunded quantity and over-refund.
+      await tx.$queryRaw`SELECT id FROM "Transaction" WHERE id = ${id} AND "tenantId" = ${tenantId} FOR UPDATE`;
+
       let refundTotal = 0;
 
       // Create refund transaction
