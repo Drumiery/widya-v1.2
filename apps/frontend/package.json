@@ -54,7 +54,7 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.42.0",
-    "@storybook/nextjs": "^8.0.0",
+    "@storybook/nextjs": "^11.0.7",
     "@types/jest": "^29.5.0",
     "@types/node": "^20.10.0",
     "@types/react": "^18.2.0",
